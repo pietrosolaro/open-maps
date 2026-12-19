@@ -8,6 +8,7 @@
     "dev:web": "vite",
     "dev:api": "node --env-file-if-exists=.env --watch server/main.ts",
     "build": "tsc --noEmit && vite build",
+    "publish:pages": "npm run build && node scripts/publish-pages.ts",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "extract-demo": "node scripts/extract-demo-data.ts"

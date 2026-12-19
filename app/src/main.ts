@@ -112,7 +112,7 @@ function renderLegend(data: PicosData) {
 }
 
 async function loadTrails() {
-  const data = (await (await fetch('/data/picos.json')).json()) as PicosData;
+  const data = (await (await fetch(import.meta.env.BASE_URL + 'data/picos.json')).json()) as PicosData;
   map.addSource('trails', {
     type: 'geojson',
     data: {

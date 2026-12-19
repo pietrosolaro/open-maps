@@ -11,7 +11,9 @@
     "publish:pages": "npm run build && node scripts/publish-pages.ts",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "extract-demo": "node scripts/extract-demo-data.ts"
+    "extract-demo": "node scripts/extract-demo-data.ts",
+    "dev:worker": "npm run build && wrangler d1 migrations apply opentrails --local && wrangler dev",
+    "deploy": "npm run build && wrangler d1 migrations apply opentrails --remote && wrangler deploy"
   },
   "dependencies": {
     "@garmin/fitsdk": "^21.223.0",
@@ -22,11 +24,13 @@
     "maplibre-gl": "^6.23.0"
   },
   "devDependencies": {
+    "@cloudflare/workers-types": "^5.20261217.1",
     "@types/node": "^26.6.12",
     "@xmldom/xmldom": "^0.9.12",
     "concurrently": "^10.1.0",
     "typescript": "^7.1.2",
     "vite": "^8.4.4",
-    "vitest": "^5.1.2"
+    "vitest": "^5.1.2",
+    "wrangler": "^4.176.0"
   }
 }

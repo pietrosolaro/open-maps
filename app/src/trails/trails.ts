@@ -4,6 +4,7 @@
 export type HistoryEntry = [string, string, string, number];
 
 export interface Trail {
+  id: string;
   name: string;
   sac: string;
   surface: string;
@@ -25,7 +26,7 @@ export const SAC: Record<string, { color: string; label: string; desc: string }>
   '6': { color: '#4a6ee0', label: 'T6 · Difficult alpine', desc: 'Expert, ropes often needed' },
 };
 
-export type ColourMode = 'sac' | 'confidence' | 'freshness';
+export type ColourMode = 'sac' | 'confidence' | 'freshness' | 'popularity';
 
 export const GOOD = '#6abf4b', OK = '#d4c445', BAD = '#d94f3a';
 
@@ -61,7 +62,7 @@ export function escapeHtml(s: string): string {
 
 const sacShort = (v: string) => (SAC[v] ? 'T' + v : '—');
 
-export function trailPopupHtml(t: Trail, now = new Date()): string {
+export function trailPopupHtml(t: Trail, people?: number, now = new Date()): string {
   const info = SAC[t.sac];
   const last = lastEdit(t);
   const warn = trailWarnings(t, now)
@@ -76,6 +77,7 @@ export function trailPopupHtml(t: Trail, now = new Date()): string {
     <div class="pc-sub">SAC ${sacShort(t.sac)}${t.surface ? ' · ' + escapeHtml(t.surface) : ''}</div>
     ${info ? `<div class="pc-diff" style="--c:${info.color}">${escapeHtml(info.label)}</div>` : ''}
     ${warn}
+    ${people ? `<div class="good">♥ Walked by ${people} independent people recently</div>` : ''}
     ${last ? `<div class="pc-last"><span>Last edited by</span><b>${escapeHtml(last[1])}</b><small>${escapeHtml(last[0])} · ${t.history.length} edits</small></div>` : ''}
     <div class="pc-tbl-title"><span>All contributions</span><span>${t.history.length} edits · ${t.contributors} people</span></div>
     <div class="tbl"><table><thead><tr><th>Date</th><th>Contributor</th><th>Change</th></tr></thead><tbody>${rows}</tbody></table></div>

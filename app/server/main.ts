@@ -1,13 +1,16 @@
+// Local development server (Node). Production runs on Cloudflare: see worker/index.ts.
 import { serve } from '@hono/node-server';
 import { fileURLToPath } from 'node:url';
 import { createApp } from './app.ts';
-import { fileStore } from './sessions.ts';
+import { localStores } from './sessions.ts';
 
 const port = Number(process.env.PORT ?? 8787);
 const app = createApp({
   strava: { clientId: process.env.STRAVA_CLIENT_ID ?? '', clientSecret: process.env.STRAVA_CLIENT_SECRET ?? '' },
   appUrl: (process.env.APP_URL ?? 'http://localhost:5173').replace(/\/$/, ''),
-  sessions: fileStore(fileURLToPath(new URL('.data/sessions.json', import.meta.url))),
+  stores: localStores(fileURLToPath(new URL('.data', import.meta.url))),
+  heatmapMinPeople: Number(process.env.HEATMAP_MIN_PEOPLE ?? 5),
+  heatmapSalt: process.env.HEATMAP_SALT ?? 'local-dev',
 });
 
 serve({ fetch: app.fetch, port }, () => {

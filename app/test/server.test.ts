@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { createApp } from '../server/app.ts';
-import { memoryStore } from '../server/sessions.ts';
+import { localStores } from '../server/sessions.ts';
 
 const APP = 'http://localhost:5173';
 type Call = { url: URL; init?: RequestInit };
@@ -36,8 +36,12 @@ function fakeStrava(over: Partial<Record<'token' | 'activities' | 'streams', () 
 
 function setup(over?: Parameters<typeof fakeStrava>[0]) {
   const strava = fakeStrava(over);
-  const sessions = memoryStore();
-  const app = createApp({ strava: { clientId: '123', clientSecret: 'shh', fetch: strava.fetch }, appUrl: APP, sessions });
+  const stores = localStores(null);
+  const sessions = stores.sessions;
+  const app = createApp({
+    strava: { clientId: '123', clientSecret: 'shh', fetch: strava.fetch }, appUrl: APP, stores,
+    heatmapMinPeople: 1, now: () => new Date('2026-12-19T12:00:00Z'),
+  });
   const jar = new Map<string, string>();
   const req = async (path: string, init: RequestInit = {}) => {
     const cookie = [...jar].map(([k, v]) => `${k}=${v}`).join('; ');
@@ -55,7 +59,7 @@ function setup(over?: Parameters<typeof fakeStrava>[0]) {
     const state = new URL(start.headers.get('location')!).searchParams.get('state')!;
     return req(`/auth/strava/callback?code=abc&state=${state}&scope=${scope}`);
   };
-  return { req, login, strava, sessions, jar };
+  return { req, login, strava, sessions, stores, jar };
 }
 
 describe('Strava OAuth', () => {
@@ -95,7 +99,7 @@ describe('Strava OAuth', () => {
   });
 
   it('reports Strava as unconfigured without credentials', async () => {
-    const app = createApp({ strava: { clientId: '', clientSecret: '' }, appUrl: APP, sessions: memoryStore() });
+    const app = createApp({ strava: { clientId: '', clientSecret: '' }, appUrl: APP, stores: localStores(null) });
     expect((await app.request('/auth/strava/start')).status).toBe(503);
     expect(await (await app.request('/api/strava/status')).json()).toMatchObject({ configured: false });
   });
@@ -124,12 +128,12 @@ describe('Strava walks', () => {
 
   it('refreshes an expired access token before calling Strava', async () => {
     const id = t.jar.get('ot_sid')!;
-    const s = t.sessions.get(id)!;
-    t.sessions.set(id, { strava: { ...s.strava!, expiresAt: Math.floor(Date.now() / 1000) + 60 } });
+    const s = (await t.sessions.get(id))!;
+    await t.sessions.set(id, { strava: { ...s.strava!, expiresAt: Math.floor(Date.now() / 1000) + 60 } });
     await t.req('/api/strava/walks');
     const tokenCalls = t.strava.calls.filter((c) => c.url.pathname === '/oauth/token');
     expect(String(tokenCalls.at(-1)!.init?.body)).toContain('grant_type=refresh_token');
-    expect(t.sessions.get(id)!.strava!.accessToken).toBe('acc2');
+    expect((await t.sessions.get(id))!.strava!.accessToken).toBe('acc2');
   });
 
   it('needs a Strava connection', async () => {
@@ -155,5 +159,47 @@ describe('Strava walks', () => {
   it('disconnects on logout', async () => {
     await t.req('/auth/strava/logout', { method: 'POST' });
     expect((await (await t.req('/api/strava/status')).json()).connected).toBe(false);
+  });
+});
+
+describe('heatmap API', () => {
+  const contribution = (walkKey: string, extra: object = {}) => ({
+    walkKey, week: '2026-W30', trailIds: ['t1', 't2'], startCell: [-484, 4320], startSlot: 990_000, ...extra,
+  });
+
+  it('needs a Strava connection to share', async () => {
+    const t = setup();
+    const res = await t.req('/api/heatmap/contributions', { method: 'POST', body: JSON.stringify({ contributions: [contribution('w1')] }) });
+    expect(res.status).toBe(401);
+  });
+
+  it('stores hashed contributions, dedupes re-shares, and publishes past weeks', async () => {
+    const t = setup();
+    await t.login();
+    const post = (list: object[]) => t.req('/api/heatmap/contributions', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ contributions: list }) });
+    expect(await (await post([contribution('strava:1'), contribution('strava:2', { week: 'bad' })])).json()).toEqual({ accepted: 1, rejected: 1 });
+    await post([contribution('strava:1')]);
+    const rows = await t.stores.heatmap.all();
+    expect(rows).toHaveLength(1);
+    expect(rows[0].person).toMatch(/^[0-9a-f]{64}$/);
+    expect(rows[0].walkKey).toMatch(/^[0-9a-f]{64}$/);
+    expect(JSON.stringify(rows)).not.toContain('strava:1');
+    expect(await (await t.req('/api/heatmap/mine')).json()).toEqual({ walks: 1 });
+    expect((await (await t.req('/api/heatmap')).json()).trails).toEqual({ t1: 1, t2: 1 });
+  });
+
+  it('holds back the current week', async () => {
+    const t = setup();
+    await t.login();
+    await t.req('/api/heatmap/contributions', { method: 'POST', body: JSON.stringify({ contributions: [contribution('w', { week: '2026-W51' })] }) });
+    expect((await (await t.req('/api/heatmap')).json()).trails).toEqual({});
+  });
+
+  it('removes everything a person shared on request', async () => {
+    const t = setup();
+    await t.login();
+    await t.req('/api/heatmap/contributions', { method: 'POST', body: JSON.stringify({ contributions: [contribution('a'), contribution('b')] }) });
+    expect(await (await t.req('/api/heatmap/contributions', { method: 'DELETE' })).json()).toEqual({ deleted: 2 });
+    expect(await t.stores.heatmap.all()).toEqual([]);
   });
 });

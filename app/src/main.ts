@@ -9,6 +9,7 @@ import { parseWalkFile } from './walks/parse.ts';
 import { allWalks, deleteAllWalks, saveWalks } from './walks/store.ts';
 import { connectStrava, disconnectStrava, fetchStravaTrack, fetchStravaWalks, stravaStatus } from './walks/strava.ts';
 import type { Walk } from './walks/types.ts';
+import { type Heatmap, fetchHeatmap, setSharing, shareWalks, sharingOn, unshareAll } from './heatmap/client.ts';
 
 maplibregl.setWorkerUrl(workerUrl);
 
@@ -71,7 +72,19 @@ const MODE_COLOUR: Record<ColourMode, maplibregl.ExpressionSpecification> = {
   sac: ['get', 'sacColour'],
   confidence: ['get', 'confColour'],
   freshness: ['get', 'freshColour'],
+  // Trails on the heatmap shade from light to strong by number of people; the rest go grey.
+  popularity: ['case', ['>', ['coalesce', ['feature-state', 'people'], 0], 0],
+    ['interpolate', ['linear'], ['feature-state', 'people'], 1, '#f6c1dc', 10, '#ff4fa3', 40, '#b5006b'], '#9a9c90'],
 };
+
+let trailData: PicosData | null = null;
+let heat: Heatmap | null = null;
+
+async function loadHeatmap(fresh = false) {
+  heat = await fetchHeatmap(fresh);
+  if (!heat || !trailData) return;
+  trailData.trails.forEach((t, i) => map.setFeatureState({ source: 'trails', id: i }, { people: heat!.trails[t.id] ?? 0 }));
+}
 
 function applyTrailStyle() {
   map.setPaintProperty('trails', 'line-color', MODE_COLOUR[mode]);
@@ -79,7 +92,7 @@ function applyTrailStyle() {
 }
 
 function renderLegend(data: PicosData) {
-  const modes: [ColourMode, string][] = [['sac', 'Difficulty'], ['confidence', 'Confidence'], ['freshness', 'Freshness']];
+  const modes: [ColourMode, string][] = [['sac', 'Difficulty'], ['confidence', 'Confidence'], ['freshness', 'Freshness'], ['popularity', 'Popularity']];
   $('modes').replaceChildren(...modes.map(([m, label]) => {
     const b = document.createElement('button');
     b.textContent = label;
@@ -105,14 +118,25 @@ function renderLegend(data: PicosData) {
     });
   } else if (mode === 'confidence') {
     items = [item(GOOD, 'High', '4+ contributors'), item(OK, 'Medium', '2–3 contributors'), item(BAD, 'Low', '1 contributor only')];
-  } else {
+  } else if (mode === 'freshness') {
     items = [item(GOOD, 'Fresh', 'edited in the last 2 years'), item(OK, 'Ageing', '2–5 years'), item(BAD, 'Stale', 'over 5 years')];
+  } else {
+    const shown = heat ? Object.keys(heat.trails).length : 0;
+    const k = heat?.minPeople ?? 5;
+    const note = document.createElement('p');
+    note.className = 'foot';
+    note.textContent = !heat
+      ? 'The heatmap isn\'t available on this server.'
+      : `A trail shows once ${k} independent people have walked it. People walking together count once, and this week's walks appear next week. ` +
+        (shown ? `${shown} trails so far.` : `No trail has ${k} walkers yet.`);
+    items = [item('#b5006b', 'Popular', 'many independent walkers'), item('#f6c1dc', 'Walked', `at least ${k} people`), item('#9a9c90', 'Not enough data', 'difficulty still applies'), note];
   }
   $('legend').replaceChildren(...items);
 }
 
 async function loadTrails() {
   const data = (await (await fetch(import.meta.env.BASE_URL + 'data/picos.json')).json()) as PicosData;
+  trailData = data;
   map.addSource('trails', {
     type: 'geojson',
     data: {
@@ -132,7 +156,7 @@ async function loadTrails() {
   map.on('click', 'trails-hit', (e) => {
     const f = e.features?.[0];
     if (!f) return;
-    new maplibregl.Popup({ maxWidth: '310px' }).setLngLat(e.lngLat).setHTML(trailPopupHtml(data.trails[f.properties.i as number])).addTo(map);
+    new maplibregl.Popup({ maxWidth: '310px' }).setLngLat(e.lngLat).setHTML(trailPopupHtml(data.trails[f.properties.i as number], heat?.trails[data.trails[f.properties.i as number].id])).addTo(map);
   });
   map.on('mouseenter', 'trails-hit', () => { map.getCanvas().style.cursor = 'pointer'; });
   map.on('mouseleave', 'trails-hit', () => { map.getCanvas().style.cursor = ''; });
@@ -151,6 +175,7 @@ async function loadTrails() {
     const popup = new maplibregl.Popup({ offset: 12 }).setHTML(`<div class="pc"><div class="pc-name">${escapeHtml(h.name)}</div><div class="pc-sub">refugio · ${h.ele} m</div><div class="warn">Call the guardian before you go: confirm route and snow conditions.</div></div>`);
     new maplibregl.Marker({ element: el }).setLngLat([h.lon, h.lat]).setPopup(popup).addTo(map);
   }
+  await loadHeatmap();
   renderLegend(data);
 }
 
@@ -235,6 +260,7 @@ async function importFiles(files: FileList | File[]) {
   const added = await saveWalks(found);
   walks = await allWalks();
   renderWalks();
+  void shareIfOn(found);
   setStatus(`Imported ${found.length} walk${found.length === 1 ? '' : 's'} (${added} new).` + (skipped.length ? `\nSkipped ${skipped.length}:\n` + skipped.slice(0, 5).join('\n') + (skipped.length > 5 ? '\n…' : '') : ''), found.length === 0);
   if (found.length) {
     const b = new maplibregl.LngLatBounds();
@@ -268,12 +294,14 @@ async function renderStrava() {
           const added = await saveWalks(got);
           walks = await allWalks();
           renderWalks();
+          void shareIfOn(got);
           setStatus(`Strava: ${got.length} walks and hikes (${added} new). Tap one to load its full track.`);
         } catch (e) {
           setStatus(`Strava import failed: ${(e as Error).message}`, true);
         }
       }),
       btn('Disconnect', '', async () => { await disconnectStrava(); renderStrava(); }),
+      shareToggle(),
     );
   }
   const flag = new URLSearchParams(location.search).get('strava');
@@ -288,6 +316,45 @@ async function renderStrava() {
     history.replaceState(null, '', location.pathname);
     showTab('walks');
   }
+}
+
+// ---------- Sharing to the heatmap (opt-in, needs Strava: one Strava account = one person) ----------
+
+async function refreshHeatmap() {
+  await loadHeatmap(true);
+  if (trailData) renderLegend(trailData);
+}
+
+async function shareIfOn(list: Walk[]) {
+  if (!sharingOn() || !trailData || !list.length) return;
+  try {
+    const r = await shareWalks(list, trailData.trails);
+    $('share-status').textContent = `Shared ${r.shared} walk${r.shared === 1 ? '' : 's'} that use mapped trails.`;
+    await refreshHeatmap();
+  } catch (e) {
+    $('share-status').textContent = `Couldn't share walks: ${(e as Error).message}`;
+  }
+}
+
+function shareToggle(): HTMLElement {
+  const box = document.createElement('div');
+  box.className = 'share';
+  box.innerHTML = `<label><input type="checkbox" id="share-walks"> Add my walks to the anonymous heatmap</label>
+    <small>Matched to trails on this device. We upload only which trails you walked and the week, never your GPS track.
+    The first and last few hundred metres of each walk are ignored. Untick to remove everything you shared.</small>
+    <div id="share-status"></div>`;
+  const cb = box.querySelector('input')!;
+  cb.checked = sharingOn();
+  cb.onchange = async () => {
+    setSharing(cb.checked);
+    const status = box.querySelector('#share-status')!;
+    if (cb.checked) await shareIfOn(walks);
+    else {
+      status.textContent = `Removed ${await unshareAll()} shared walks.`;
+      await refreshHeatmap();
+    }
+  };
+  return box;
 }
 
 function showTab(tab: string) {
@@ -319,7 +386,7 @@ map.on('load', async () => {
   await loadTrails();
   map.addSource('walks', { type: 'geojson', data: walksGeoJson() });
   map.addLayer({ id: 'walks', type: 'line', source: 'walks', layout: { 'line-cap': 'round', 'line-join': 'round' },
-    paint: { 'line-color': '#ff4fa3', 'line-width': ['case', ['get', 'sel'], 5, 2.5], 'line-opacity': ['case', ['get', 'sel'], 1, 0.75] } });
+    paint: { 'line-color': '#2f7dd1', 'line-width': ['case', ['get', 'sel'], 5, 2.5], 'line-opacity': ['case', ['get', 'sel'], 1, 0.75] } });
   walks = await allWalks();
   renderWalks();
 });

@@ -1,6 +1,8 @@
 # OpenTrails: plan
 
-Status: phase 0 built (`app/`): trails map, file and Strava archive import, Strava sign-in.
+Status: built in `app/`: trails map; walk import from files, the Strava archive and Strava sign-in;
+opt-in heatmap (80/20 version, see app/README.md); ready to deploy to Cloudflare. Next: routing,
+export and OSM edits in depth. iOS app last.
 
 OpenTrails starts as a **web app** and becomes an iOS app by wrapping the same code
 (Capacitor), which adds Apple Health and TestFlight. See "Web first" below.
@@ -144,14 +146,14 @@ Start as a web app, then wrap it for iOS:
 
 ## Phases
 
-| Phase | Scope | Rough effort |
+| Phase | Scope | Status |
 |---|---|---|
-| 0. Web foundations | Vite + TypeScript + MapLibre GL JS app showing the Picos data with the confidence/freshness layers | days |
-| 1. Plan and export | Valhalla routing with SAC limit, elevation profile, GPX/FIT export | 2–3 weeks |
-| 2. OSM loop | OSM login, post-walk questions, user-reviewed changesets | 2 weeks |
-| 3. Upload and heatmap | GPX/FIT upload, backend, independence clustering, weekly heatmap tiles | 3–4 weeks |
-| 4. iOS wrapper | Capacitor build, Apple Health import with heatmap opt-in, offline regions, TestFlight | 2–3 weeks |
-| 5. Trust-aware routing | Confidence, freshness and popularity in routing costs; multi-day hut plans | 2 weeks |
+| 0. Web foundations | MapLibre app showing the Picos trails with difficulty, confidence and freshness | done |
+| 1. Strava, 80/20 | Strava sign-in, walk import (API, archive, files), opt-in heatmap, Cloudflare deploy | done, not yet deployed |
+| 2. Plan and export (in depth) | Routing with SAC limit, elevation profile, GPX/FIT export | next |
+| 3. OSM loop (in depth) | OSM login, post-walk questions, user-reviewed changesets | |
+| 4. Trust-aware routing | Confidence, freshness and popularity in routing costs; multi-day hut plans | |
+| 5. iOS app (last) | Capacitor build, Apple Health import with heatmap opt-in, offline regions, TestFlight | |
 
 ## TestFlight
 

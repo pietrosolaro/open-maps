@@ -1,0 +1,31 @@
+{
+  "name": "opentrails",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "dev": "concurrently -k -n web,api \"vite\" \"node --env-file-if-exists=.env --watch server/main.ts\"",
+    "dev:web": "vite",
+    "dev:api": "node --env-file-if-exists=.env --watch server/main.ts",
+    "build": "tsc --noEmit && vite build",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "extract-demo": "node scripts/extract-demo-data.ts"
+  },
+  "dependencies": {
+    "@garmin/fitsdk": "^21.223.0",
+    "@hono/node-server": "^2.1.13",
+    "@tmcw/togeojson": "^7.1.4",
+    "fflate": "^0.8.4",
+    "hono": "^5.0.3",
+    "maplibre-gl": "^6.23.0"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "@xmldom/xmldom": "^0.9.12",
+    "concurrently": "^10.1.0",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.4",
+    "vitest": "^5.1.2"
+  }
+}

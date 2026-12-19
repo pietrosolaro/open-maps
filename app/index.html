@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>OpenTrails</title>
+  </head>
+  <body>
+    <header>
+      <h1>OpenTrails</h1>
+      <span class="tag">Picos de Europa · beta</span>
+    </header>
+    <main>
+      <div id="map"></div>
+      <aside id="panel">
+        <nav class="tabs">
+          <button data-tab="trails" class="on">Trails</button>
+          <button data-tab="walks">My walks</button>
+        </nav>
+        <section id="tab-trails">
+          <h2>Colour trails by</h2>
+          <div class="modes" id="modes"></div>
+          <div id="legend"></div>
+          <p class="foot">Tap a trail for its full OpenStreetMap edit history. Confirm conditions with refugio guardians.</p>
+        </section>
+        <section id="tab-walks" hidden>
+          <h2>Strava</h2>
+          <div id="strava"></div>
+          <h2>Files</h2>
+          <label class="drop" id="drop">
+            <input type="file" id="files" multiple accept=".gpx,.tcx,.fit,.gz,.zip" />
+            <b>Drop GPX, TCX or FIT files here</b>
+            <span>or your whole Strava archive (.zip) from Strava → Settings → My Account → Download your account</span>
+          </label>
+          <div id="import-status" class="status"></div>
+          <h2>Walks <span id="walk-count"></span></h2>
+          <ul id="walk-list"></ul>
+          <p class="foot">Walks stay in this browser. Nothing is uploaded. <button class="btn" id="clear-walks">Delete all</button></p>
+        </section>
+      </aside>
+    </main>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

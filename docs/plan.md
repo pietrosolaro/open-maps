@@ -1,6 +1,6 @@
 # OpenTrails: plan
 
-Status: draft for discussion. Nothing here is built yet.
+Status: phase 0 built (`app/`): trails map, file and Strava archive import, Strava sign-in.
 
 OpenTrails starts as a **web app** and becomes an iOS app by wrapping the same code
 (Capacitor), which adds Apple Health and TestFlight. See "Web first" below.
@@ -23,16 +23,20 @@ built around. Komoot doesn't show it. The app should keep it at the centre.
 | Read and write OSM | Read: vector tiles plus live OSM API for detail and history. Write: small edits made under each user's own OSM account |
 | Feedback loop | After a walk, ask 2–3 quick questions about the ways walked ("still SAC T3?", "surface?", "path visible?") and turn the answers into OSM edits the user reviews |
 | Anonymous heatmap | Count walks per OSM way segment (not raw GPS), with privacy and anti-manipulation rules (below) |
-| Health and fitness import | Apple Health is the hub on iOS (most watches sync to it). GPX/FIT file upload covers devices that don't send routes to Health. Strava and Google: see the constraints below |
+| Health and fitness import | **Strava and Apple Health first.** Apple Health is the hub on iOS (most watches sync to it). GPX/FIT file upload covers devices that don't send routes to Health. Strava and Google: see the constraints below |
 | Export | GPX 1.1 (route and track), FIT course for Garmin/Wahoo/Coros, through the share sheet |
 | Beta for me and friends | TestFlight |
 
 ## Constraints that change the plan
 
-1. **Strava data can't feed a public heatmap.** Strava's API agreement only lets an app
-   show a user their own Strava data, and forbids putting it into aggregate datasets
-   or showing it to other users. So Strava can be **import my own activities** and
-   **export a route to Strava**, never a heatmap source.
+1. **Strava data and the heatmap.** Strava's API agreement only lets an app show a user
+   their own Strava data, and forbids putting it into aggregate datasets or showing it to
+   other users. **Decision (Dec 2026): use Strava data for the heatmap anyway for now**,
+   moving to device makers' own APIs later. Every walk records its source (`strava_api`,
+   `strava_archive`, `file`, `apple_health`), so the walks that came through Strava's API
+   can be removed from the heatmap on their own later without re-importing anything.
+   Walks from a user's own Strava archive ZIP are the user's own files, not API data, so
+   they are the lower-risk way to get Strava history into the heatmap.
 2. **There is no Google Health on iOS.** Google Fit's APIs are being shut down, and
    Health Connect runs only on Android, on the device. On iOS we'd only ever reach
    Google data through files the user exports. Leave it out until there's an Android

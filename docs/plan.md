@@ -1,6 +1,9 @@
-# open-maps for iOS: plan
+# OpenTrails: plan
 
 Status: draft for discussion. Nothing here is built yet.
+
+OpenTrails starts as a **web app** and becomes an iOS app by wrapping the same code
+(Capacitor), which adds Apple Health and TestFlight. See "Web first" below.
 
 ## Where we start from
 
@@ -20,7 +23,7 @@ built around. Komoot doesn't show it. The app should keep it at the centre.
 | Read and write OSM | Read: vector tiles plus live OSM API for detail and history. Write: small edits made under each user's own OSM account |
 | Feedback loop | After a walk, ask 2–3 quick questions about the ways walked ("still SAC T3?", "surface?", "path visible?") and turn the answers into OSM edits the user reviews |
 | Anonymous heatmap | Count walks per OSM way segment (not raw GPS), with privacy and anti-manipulation rules (below) |
-| Health and fitness import | Apple Health workout routes on iOS. Strava and Google: see the constraints below |
+| Health and fitness import | Apple Health is the hub on iOS (most watches sync to it). GPX/FIT file upload covers devices that don't send routes to Health. Strava and Google: see the constraints below |
 | Export | GPX 1.1 (route and track), FIT course for Garmin/Wahoo/Coros, through the share sheet |
 | Beta for me and friends | TestFlight |
 
@@ -34,11 +37,17 @@ built around. Komoot doesn't show it. The app should keep it at the centre.
    Health Connect runs only on Android, on the device. On iOS we'd only ever reach
    Google data through files the user exports. Leave it out until there's an Android
    app.
-3. **Apple Health data needs explicit opt-in to be shared.** App Review guideline 5.1.3
-   restricts passing on health and fitness data. Reading a user's workout routes to
-   show them back is fine. Sending them to our heatmap needs a separate, explicit,
-   revocable consent. The cleaner source is walks **recorded in our own app**
-   (CoreLocation), with HealthKit import as an opt-in extra.
+3. **Apple Health is the main data source, with one consent switch.** Users won't
+   record walks in a new app, so we read hiking and walking workout routes from Apple
+   Health. App Review guideline 5.1.3 means sending them to the heatmap needs a
+   separate, revocable opt-in: one toggle at onboarding ("add my walks to the
+   anonymous heatmap").
+   **Not every watch sends its GPS route to Health.** Apple Watch does. Garmin Connect
+   reportedly writes the workout but not the route, and COROS doesn't say. To check
+   with a real hike before relying on it: Health → Browse → Activity → Workouts →
+   open the workout → is there a map? Garmin's own Activity API has stopped approving
+   new developers (paused since autumn 2026), so for Garmin and COROS the fallback is
+   GPX/FIT file upload, which every device can export.
 4. **OSM edits must be human and attributable.** Edits are made with the user's own
    OSM account (OAuth 2), one changeset per review, and the user confirms each edit.
    No automatic edits from heatmap data: OSM's automated-edits code of conduct
@@ -86,26 +95,26 @@ count groups once:
 ## Route planning: how to beat Komoot
 
 - **Engine: Valhalla** (MIT). Its pedestrian costing already takes a SAC limit
-  (`max_hiking_difficulty`), a preference for or against hills, and elevation. It runs
-  offline on the phone from routing tiles, so routes work without signal.
+  (`max_hiking_difficulty`), a preference for or against hills, and elevation. It can
+  later run offline from routing tiles, so routes work without signal.
 - **Extra cost factors no one else has:** a penalty for low-confidence and stale ways
   (from the demo's edit history) and a bonus for heatmap popularity (within the SAC
   limit).
 - **Multi-day plans:** split stages at refugios, with daily distance and ascent
   targets and a "call the guardian" reminder.
-- **Map:** MapLibre Native (BSD) with Protomaps vector tiles (one offline file per
+- **Map:** MapLibre GL JS (BSD) with Protomaps vector tiles (one offline file per
   region) plus a hillshade layer. Elevation profiles come from open DEM tiles
   (Copernicus GLO-30 or Mapzen terrain on AWS).
-- **Navigation:** Ferrostar (BSD, built for Valhalla) for turn-by-turn and off-route
-  alerts.
+- **Navigation (iOS, later):** Ferrostar (BSD, built for Valhalla) for turn-by-turn and
+  off-route alerts.
 
 ## Architecture
 
 ```
-iOS app (SwiftUI)
- ├─ Map: MapLibre + offline PMTiles + hillshade
- ├─ Routing: Valhalla on the device (offline tiles) + our cost factors
- ├─ Recording: CoreLocation + CMPedometer; HealthKit import (opt-in)
+Web app (Vite + TypeScript), wrapped for iOS with Capacitor
+ ├─ Map: MapLibre GL JS + PMTiles + hillshade (offline on iOS)
+ ├─ Routing: Valhalla (server first, WebAssembly/offline later) + our cost factors
+ ├─ Walks in: GPX/FIT upload (web); Apple Health import + heatmap opt-in (iOS)
  ├─ OSM: OAuth 2, read history, write changesets after user review
  ├─ Export: GPX 1.1 / FIT course → share sheet
  └─ Contribution: on-device map matching → trimmed segment counts → upload
@@ -116,25 +125,40 @@ Backend (small)
  └─ Tile hosting for the heatmap overlay and regional extracts
 ```
 
+## Web first
+
+Start as a web app, then wrap it for iOS:
+- **It can be built and tested here.** The cloud session can run and test a web app end
+  to end. It can't build iOS.
+- **Route planning is a big-screen job.** Komoot users mostly plan on a laptop and walk
+  with the phone.
+- **Most of the features work in a browser:** the MapLibre map, Valhalla routing,
+  GPX/FIT import and export, OSM login and edits, and the heatmap view.
+- **Only the iOS wrapper can do Apple Health and background GPS.** Wrapping the same
+  code with Capacitor (one codebase) adds HealthKit, offline maps and TestFlight later.
+  Until then, the heatmap is fed by GPX/FIT uploads.
+
 ## Phases
 
 | Phase | Scope | Rough effort |
 |---|---|---|
-| 0. Foundations | Xcode project (XcodeGen), MapLibre map of the Picos demo data, TestFlight pipeline | 1 week |
-| 1. Plan and export | Valhalla routing with SAC limit, elevation profile, GPX/FIT export, offline region | 3–4 weeks |
-| 2. Record and import | Record walks, HealthKit import, Strava import of the user's own activities, history | 2 weeks |
-| 3. OSM loop | OSM login, post-walk questions, user-reviewed changesets | 2–3 weeks |
-| 4. Heatmap | Backend, segment upload, independence clustering, weekly tiles | 3–4 weeks |
+| 0. Web foundations | Vite + TypeScript + MapLibre GL JS app showing the Picos data with the confidence/freshness layers | days |
+| 1. Plan and export | Valhalla routing with SAC limit, elevation profile, GPX/FIT export | 2–3 weeks |
+| 2. OSM loop | OSM login, post-walk questions, user-reviewed changesets | 2 weeks |
+| 3. Upload and heatmap | GPX/FIT upload, backend, independence clustering, weekly heatmap tiles | 3–4 weeks |
+| 4. iOS wrapper | Capacitor build, Apple Health import with heatmap opt-in, offline regions, TestFlight | 2–3 weeks |
 | 5. Trust-aware routing | Confidence, freshness and popularity in routing costs; multi-day hut plans | 2 weeks |
 
-TestFlight can start at the end of phase 0. Friends join as **external testers** with
-a public link (up to 10,000 people; the first build needs a short Beta App Review).
+## TestFlight
+
+TestFlight is Apple's beta channel. We upload a build, Apple reviews the first one
+(about a day), and friends install it through a public link and the TestFlight app.
+It takes up to 10,000 testers, and each build expires after 90 days. It's needed only
+from phase 4.
 
 ## What's needed from you
 
-- An **Apple Developer Program** account ($99 a year), for TestFlight and the
-  HealthKit and App Attest entitlements.
-- **A Mac with Xcode** to build. The cloud session can write code but can't compile
-  for iOS. Connecting your Mac to the session lets Claude build and run the simulator.
-- **Strava API app** registration (free), once we reach phase 2.
-- **Backend hosting** choice before phase 4.
+- **Now:** where the web app is hosted, once there's something to share.
+- **Phase 4:** an Apple Developer Program account ($99 a year) and a Mac with Xcode.
+- **A test:** after your next Garmin hike, check whether the route shows up in Apple
+  Health.

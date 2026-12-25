@@ -44,7 +44,7 @@ async function buildStyle(): Promise<StyleSpecification> {
     line('trails-casing', 'trails', { 'line-color': '#fff', 'line-width': grow(3, 8), 'line-opacity': 0.85 }),
     line('trail-selected', 'trails', { 'line-color': '#14201a', 'line-width': grow(7, 13) }, { filter: ['==', ['get', 'id'], ''] }),
     line('trails', 'trails', { 'line-color': ['get', 'sac'], 'line-width': grow(1.6, 5) }),
-    { ...line('trails-unrated', 'trails', { 'line-color': ['get', 'sac'], 'line-width': grow(1.4, 4), 'line-dasharray': [2.2, 1.6] }), layout: { 'line-join': 'round' } } as LayerSpecification,
+    { ...line('trails-unrated', 'trails', { 'line-color': ['get', 'sac'], 'line-width': grow(1.5, 5), 'line-dasharray': [2.2, 1.2] }), layout: { 'line-join': 'round' } } as LayerSpecification,
     line('walks', 'walks', { 'line-color': '#2370c8', 'line-width': ['case', ['get', 'sel'], 5, 2.5], 'line-opacity': ['case', ['get', 'sel'], 1, 0.7] }),
     line('alternates', 'alternates', { 'line-color': '#55635b', 'line-width': 4, 'line-opacity': 0.55 }),
     line('route-casing', 'route', { 'line-color': '#14201a', 'line-width': grow(8, 12) }),

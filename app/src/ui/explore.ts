@@ -1,5 +1,5 @@
 // Explore: trails for wherever the map is, coloured by difficulty or by how far to trust them.
-import { type AppMap, type maplibregl, TRAIL_LAYERS, padding, setData } from '../map.ts';
+import { type AppMap, type maplibregl, TRAIL_LAYERS, fit, padding, setData } from '../map.ts';
 import { cellBbox, cellsFor, intersects, type Bbox, type CellKey } from '../osm/cells.ts';
 import { bboxOf } from '../osm/fetch.ts';
 import { fetchHistory } from '../osm/history.ts';
@@ -138,7 +138,7 @@ export function setupExplore(map: AppMap, store: TrailStore, opts: { canSelect: 
 
   function legend(trails: Trail[]) {
     if (mode === 'sac') {
-      return [...Object.entries(SAC), ['', UNRATED] as const].map(([level, info]) => h('li', {},
+      return [...Object.entries(SAC), ['', UNRATED] as const].filter(([level]) => hidden.has(level) || trails.some((t) => t.sac === level)).map(([level, info]) => h('li', {},
         h('button', { 'aria-pressed': String(!hidden.has(level)), title: 'Show or hide on the map', onclick: () => { hidden.has(level) ? hidden.delete(level) : hidden.add(level); restyle(); render(); } },
           h('i', { c: info.colour, class: level ? '' : 'dash' }), h('span', {}, h('b', {}, level ? `T${level} ${info.label}` : info.label), h('small', {}, info.desc)),
           h('span', { class: 'n' }, trails.filter((t) => t.sac === level).length))));
@@ -150,6 +150,27 @@ export function setupExplore(map: AppMap, store: TrailStore, opts: { canSelect: 
     return rows.map(([c, a, b]) => h('li', {}, h('div', {}, h('i', { c }), h('span', {}, h('b', {}, a), h('small', {}, b)))));
   }
 
+  /** Trails on screen, leaving out any that are entirely behind the panel. */
+  function inView(): Trail[] {
+    const b = map.getBounds(), box: Bbox = [b.getWest(), b.getSouth(), b.getEast(), b.getNorth()];
+    const found = store.trails(viewCells()).filter((t) => intersects(bboxOf(t.coords), box));
+    if (found.length > 100) return found; // too many for the odd covered one to matter
+    const panel = $('panel').getBoundingClientRect();
+    return found.filter((t) => {
+      const on = t.coords.map((c) => map.project(c)).filter((q) => q.x >= 0 && q.y >= 0 && q.x <= window.innerWidth && q.y <= window.innerHeight);
+      return !on.length || on.some((q) => q.x < panel.left || q.x > panel.right || q.y < panel.top || q.y > panel.bottom);
+    });
+  }
+
+  const highlight = (id: string) => map.setFilter('trail-selected', ['==', ['get', 'id'], id]);
+
+  /** With only a few trails around, list them, so nobody has to hunt for them on the map. */
+  function shortList(trails: Trail[]) {
+    if (!trails.length || trails.length > 12) return null;
+    return [h('h2', {}, 'Trails in view'), h('ul', { class: 'list' }, trails.map((t) => h('li', { onmouseenter: () => highlight(t.id), onmouseleave: () => highlight('') },
+      h('button', { onclick: () => { fit(map, t.coords, 15.5); void openTrail(t); } }, h('b', {}, t.name || 'Unnamed trail'), h('small', {}, `${km(trackLengthM(t.coords))}, ${sacName(t.sac).toLowerCase().replace(/^t(\d)/, 'T$1')}`)))))];
+  }
+
   function overview() {
     if (state === 'far') {
       return [
@@ -158,27 +179,27 @@ export function setupExplore(map: AppMap, store: TrailStore, opts: { canSelect: 
         h('div', { class: 'chips' }, START.map(([name, lon, lat]) => h('button', { onclick: () => map.flyTo({ center: [lon, lat], zoom: 12.6, padding: padding() }) }, name))),
       ];
     }
-    const b = map.getBounds(), box: Bbox = [b.getWest(), b.getSouth(), b.getEast(), b.getNorth()];
-    const trails = store.trails(viewCells()).filter((t) => intersects(bboxOf(t.coords), box));
+    const trails = inView();
     const modes: [ColourMode, string][] = [['sac', 'Difficulty'], ['confidence', 'Checked'], ['freshness', 'Freshness'], ['popularity', 'Popular']];
     return [
       h('div', { class: 'status', role: 'status' },
         state === 'loading' ? [h('span', { class: 'spin' }), h('span', {}, trails.length ? `${trails.length} trail sections, loading more…` : 'Loading trails…')]
           : state === 'error' ? [h('span', { class: 'err' }, 'The free trail servers are busy.'), h('button', { class: 'btn small', onclick: () => void refresh() }, 'Try again')]
-            : h('span', {}, trails.length ? [h('b', {}, `${trails.length} trail sections`), ' in view. Tap one for details.'] : 'No mapped trails here.')),
+            : h('span', {}, trails.length ? [h('b', {}, `${trails.length} trail ${trails.length === 1 ? 'section' : 'sections'}`), ' in view. Tap one for details.'] : 'No mapped trails here.')),
       h('div', { class: 'seg' }, modes.map(([m, label]) => h('button', { 'aria-pressed': String(m === mode), onclick: () => { mode = m; restyle(); render(); void loadEdits(); } }, label))),
       h('ul', { class: 'legend' }, legend(trails)),
       mode === 'popularity' ? h('p', { class: 'soft', style: 'margin-top:10px' }, heat
         ? `A trail counts once ${heat.minPeople} independent people have walked it. Groups count once, and this week’s walks appear next week.`
         : 'The popularity map isn’t switched on yet.') : null,
       editsFailed && (mode === 'confidence' || mode === 'freshness') ? h('p', { class: 'note err' }, 'OpenStreetMap didn’t send the edit dates. Grey trails are unknown.') : null,
+      shortList(trails),
       mode !== 'sac' ? h('p', { class: 'soft', style: 'margin-top:10px' }, 'Dashed trails have no difficulty rating.') : null,
     ];
   }
 
   function render() {
     const content = selected ? ('trail' in selected ? trailView(selected.trail, selected.history, selected.form, selected.failed) : placeView(selected.place)) : overview();
-    root.replaceChildren(...h('div', {}, ...(content as never[])).childNodes);
+    root.replaceChildren(...h('div', {}, ...((content as unknown[]).flat() as never[])).childNodes);
   }
 
   const placeAt = (at: maplibregl.Point) => {

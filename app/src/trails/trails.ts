@@ -38,7 +38,7 @@ export const SAC: Record<string, { colour: string; label: string; desc: string }
   '5': { colour: '#9026b8', label: 'Demanding alpine hiking', desc: 'Climbing sections, experience essential' },
   '6': { colour: '#1d2fb0', label: 'Difficult alpine hiking', desc: 'Expert terrain, often unmarked' },
 };
-export const UNRATED = { colour: '#6f7d76', label: 'Not rated', desc: 'Difficulty unknown, could be anything' };
+export const UNRATED = { colour: '#3f4b45', label: 'Not rated', desc: 'Difficulty unknown, could be anything' };
 export const GOOD = '#1f9d55', FAIR = '#d99a00', POOR = '#d3212c', UNKNOWN = '#a3ada7';
 
 const LEVELS: Record<string, string> = {

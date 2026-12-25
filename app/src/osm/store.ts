@@ -28,7 +28,7 @@ export class TrailStore {
   load(keys: CellKey[], opts: { wanted?: () => boolean; onProgress?: () => void } = {}): Promise<void> {
     const run = async () => {
       const missing: CellKey[] = [];
-      for (const k of keys) {
+      for (const k of new Set(keys)) {
         const known = this.cells.get(k);
         if (known) { this.keep(k, known); continue; }
         const cached = await this.deps.read(k);

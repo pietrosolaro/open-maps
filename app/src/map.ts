@@ -136,6 +136,12 @@ export const setData = (map: AppMap, source: string, features: GeoJSON.Feature[]
 export function padding(): { top: number; right: number; bottom: number; left: number } {
   return window.innerWidth > 760 ? { top: 60, right: 80, bottom: 60, left: 450 } : { top: 90, right: 40, bottom: Math.round(window.innerHeight * 0.52) + 30, left: 40 };
 }
+/** Flies so the point lands in the middle of the uncovered part. An offset, not padding: padding
+ * given to flyTo sticks to the map and would be added again by every later fit(). */
+export function fly(map: AppMap, lon: number, lat: number, zoom: number) {
+  const p = padding();
+  map.flyTo({ center: [lon, lat], zoom, offset: [(p.left - p.right) / 2, (p.top - p.bottom) / 2], duration: 2500 });
+}
 export function fit(map: AppMap, coords: readonly (readonly number[])[], maxZoom = 15) {
   const b = new maplibregl.LngLatBounds();
   for (const c of coords) b.extend([c[0], c[1]]);

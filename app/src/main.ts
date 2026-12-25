@@ -57,8 +57,8 @@ $('search').onsubmit = async (e) => {
       $<HTMLInputElement>('q').value = f.name;
       const [w, s, east, n] = f.bbox;
       // Small places: go close enough for trails to load. Regions: show the whole region.
-      if (east - w < 0.6 && n - s < 0.6) map.flyTo({ center: [f.lon, f.lat], zoom: 13, padding: padding() });
-      else map.fitBounds([w, s, east, n], { padding: padding() });
+      if (east - w < 0.6 && n - s < 0.6) explore.goTo(f.lon, f.lat, 13);
+      else map.fitBounds([w, s, east, n], { padding: padding(), duration: 2500 });
     } }, f.name, h('small', {}, f.detail)))));
   } catch { note('Search isn’t answering. Try again in a moment.'); }
 };

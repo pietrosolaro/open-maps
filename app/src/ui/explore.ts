@@ -1,12 +1,12 @@
 // Explore: trails for wherever the map is, coloured by difficulty or by how far to trust them.
-import { type AppMap, type maplibregl, TRAIL_LAYERS, fit, padding, setData } from '../map.ts';
-import { cellBbox, cellsFor, intersects, type Bbox, type CellKey } from '../osm/cells.ts';
+import { type AppMap, type maplibregl, TRAIL_LAYERS, fit, fly, setData } from '../map.ts';
+import { cellBbox, cellOf, cellsFor, intersects, type Bbox, type CellKey } from '../osm/cells.ts';
 import { bboxOf } from '../osm/fetch.ts';
 import { fetchHistory } from '../osm/history.ts';
 import type { TrailStore } from '../osm/store.ts';
 import { type Heatmap, fetchHeatmap } from '../heatmap/client.ts';
 import { type ColourMode, type History, type Place, type Trail, FAIR, GOOD, POOR, SAC, UNKNOWN, UNRATED, confidenceColour, freshnessColour, sacInfo, sacName, trailNotes } from '../trails/trails.ts';
-import { trackLengthM } from '../walks/types.ts';
+import { haversineM, trackLengthM } from '../walks/types.ts';
 import { checkForm } from './check.ts';
 import { $, h, km, niceDate } from './dom.ts';
 
@@ -176,7 +176,7 @@ export function setupExplore(map: AppMap, store: TrailStore, opts: { canSelect: 
       return [
         h('h1', {}, 'Where are you walking?'),
         h('p', { class: 'soft', style: 'margin-top:8px' }, 'Search for a place or zoom in to see every trail, how hard it is, and how far you can trust the map.'),
-        h('div', { class: 'chips' }, START.map(([name, lon, lat]) => h('button', { onclick: () => map.flyTo({ center: [lon, lat], zoom: 12.6, padding: padding() }) }, name))),
+        h('div', { class: 'chips' }, START.map(([name, lon, lat]) => h('button', { onclick: () => goTo(lon, lat, 12.6) }, name))),
       ];
     }
     const trails = inView();
@@ -185,7 +185,7 @@ export function setupExplore(map: AppMap, store: TrailStore, opts: { canSelect: 
       h('div', { class: 'status', role: 'status' },
         state === 'loading' ? [h('span', { class: 'spin' }), h('span', {}, trails.length ? `${trails.length} trail sections, loading more…` : 'Loading trails…')]
           : state === 'error' ? [h('span', { class: 'err' }, 'The free trail servers are busy.'), h('button', { class: 'btn small', onclick: () => void refresh() }, 'Try again')]
-            : h('span', {}, trails.length ? [h('b', {}, `${trails.length} trail ${trails.length === 1 ? 'section' : 'sections'}`), ' in view. Tap one for details.'] : 'No mapped trails here.')),
+            : h('span', {}, trails.length ? [h('b', {}, `${trails.length} trail ${trails.length === 1 ? 'section' : 'sections'}`), ' in view. Tap one for details.'] : noTrails())),
       h('div', { class: 'seg' }, modes.map(([m, label]) => h('button', { 'aria-pressed': String(m === mode), onclick: () => { mode = m; restyle(); render(); void loadEdits(); } }, label))),
       h('ul', { class: 'legend' }, legend(trails)),
       mode === 'popularity' ? h('p', { class: 'soft', style: 'margin-top:10px' }, heat
@@ -200,6 +200,29 @@ export function setupExplore(map: AppMap, store: TrailStore, opts: { canSelect: 
   function render() {
     const content = selected ? ('trail' in selected ? trailView(selected.trail, selected.history, selected.form, selected.failed) : placeView(selected.place)) : overview();
     root.replaceChildren(...h('div', {}, ...((content as unknown[]).flat() as never[])).childNodes);
+  }
+
+  /** Flies to a place and starts loading its trails right away, so they're ready on arrival. */
+  function goTo(lon: number, lat: number, zoom: number) {
+    const perPx = 360 / (512 * 2 ** zoom), w = (window.innerWidth / 2) * perPx, hgt = (window.innerHeight / 2) * perPx * Math.cos((lat * Math.PI) / 180);
+    void store.load([cellOf(lon, lat), ...cellsFor([lon - w, lat - hgt, lon + w, lat + hgt])]).then(draw, () => {});
+    fly(map, lon, lat, zoom);
+  }
+
+  /** The closest loaded trail to the middle of the map, for views that have none. */
+  function nearest(): { trail: Trail; metres: number } | null {
+    const c = map.getCenter();
+    let best: { trail: Trail; metres: number } | null = null;
+    for (const trail of store.trails(viewCells())) for (const p of trail.coords) {
+      const metres = haversineM([c.lng, c.lat], p);
+      if (!best || metres < best.metres) best = { trail, metres };
+    }
+    return best;
+  }
+  function noTrails() {
+    const n = nearest();
+    return n ? ['No trails on screen. ', h('button', { class: 'link', onclick: () => fit(map, n.trail.coords, 14) }, `Go to the nearest, ${km(n.metres)} away`)]
+      : ['No mapped trails here. Try zooming out or moving the map.'];
   }
 
   const placeAt = (at: maplibregl.Point) => {
@@ -225,5 +248,5 @@ export function setupExplore(map: AppMap, store: TrailStore, opts: { canSelect: 
   restyle();
   void refresh();
   void loadHeat();
-  return { loadHeat, openTrail, placeAt };
+  return { loadHeat, openTrail, placeAt, goTo };
 }

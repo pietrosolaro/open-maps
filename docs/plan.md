@@ -63,6 +63,23 @@ built around. Komoot doesn't show it. The app should keep it at the centre.
    under ODbL if published. Our own counts can stay ours; the attribution text is
    required on the map.
 
+## Popularity before there are users
+
+There is no open equivalent of Strava's heatmap, and we don't copy or scrape it. Until enough people
+share walks, Popular shows official marked routes from OpenStreetMap, and Run estimates good running
+paths from the map (traffic, water, greenery, signed routes, how far paths connect). Both are
+labelled as what they are, never as people counts.
+
+OpenStreetMap's public GPS traces are a possible third source. Coverage is very uneven (checked in
+six places: from 140 points in Bắc Ninh to over 20,000 in Hanoi, Zermatt, Sa Pa and London), and often comes
+from only a few dozen tracks, so it can't stand in for popularity on its own.
+
+## Reviews and photos
+
+Only open services: reviews live on Mangrove, photos on Wikimedia Commons and Panoramax. We store
+nothing, so what people add belongs to everyone. Reviews never change a difficulty rating or a
+confidence score.
+
 ## Heatmap: privacy and anti-manipulation
 
 The risk is two-sided: a heatmap can reveal where people live (as Strava's did), and

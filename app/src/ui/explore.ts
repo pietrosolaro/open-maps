@@ -12,6 +12,7 @@ import { type ColourMode, type History, type Place, type Trail, FAIR, GOOD, POOR
 import { haversineM, trackLengthM } from '../walks/types.ts';
 import { confidenceIn } from '../trails/confidence.ts';
 import { checkForm } from './check.ts';
+import { community } from './community.ts';
 import { trailConfidence } from './confidence.ts';
 import { guideLink } from './guide.ts';
 import { $, h, km, niceDate } from './dom.ts';
@@ -33,7 +34,7 @@ export function setupExplore(map: AppMap, store: TrailStore, opts: { active: () 
   let state: 'far' | 'loading' | 'ready' | 'error' = 'far';
   const wide = new Map<CellKey, WideTrail[]>();
   const isWide = () => map.getZoom() < MIN_ZOOM;
-  let selected: { trail: Trail; history: History | null; form: HTMLElement; failed?: boolean } | { place: Place } | null = null;
+  let selected: { trail: Trail; history: History | null; form: HTMLElement; open: HTMLElement; failed?: boolean } | { place: Place; open: HTMLElement } | null = null;
   let view = 0;
   let editsFailed = false;
   /** Signed routes per map square. They name otherwise unnamed trails, and fill "Popular" until there are enough shared walks. */
@@ -147,15 +148,21 @@ export function setupExplore(map: AppMap, store: TrailStore, opts: { active: () 
   }
 
   async function openTrail(trail: Trail) {
-    const s: { trail: Trail; history: History | null; form: HTMLElement; failed?: boolean } = { trail, history: null, form: checkForm(trail, () => {}) };
+    const s: { trail: Trail; history: History | null; form: HTMLElement; open: HTMLElement; failed?: boolean } = { trail, history: null, form: checkForm(trail, () => {}),
+      open: community({ osm: `way/${trail.osmId}`, name: trail.name || routeOf(trail) || '', line: trail.coords }, 400) };
     select(s);
     try { s.history = await fetchHistory(trail.osmId); } catch { s.failed = true; }
     if (selected === s) render();
   }
 
+  function openPlace(place: Place) {
+    const kind = { n: 'node', w: 'way', r: 'relation' }[place.id[0]] ?? 'node';
+    select({ place, open: community({ osm: `${kind}/${place.id.slice(1)}`, name: place.name, line: [[place.lon, place.lat]] }, 1000) });
+  }
+
   const back = () => h('button', { class: 'back', onclick: () => select(null) }, '← All trails');
 
-  function trailView(t: Trail, hist: History | null, form: HTMLElement, failed?: boolean) {
+  function trailView(t: Trail, hist: History | null, form: HTMLElement, open: HTMLElement, failed?: boolean) {
     const people = heat?.trails[t.id];
     const last = hist?.entries.at(-1);
     const route = routeOf(t);
@@ -177,6 +184,7 @@ export function setupExplore(map: AppMap, store: TrailStore, opts: { active: () 
         t.visibility ? [h('dt', {}, 'Visibility'), h('dd', {}, t.visibility.replaceAll('_', ' '))] : null,
         last ? [h('dt', {}, 'Last edit'), h('dd', {}, `${niceDate(last.date)} by ${last.user}`)] : null),
       form.childElementCount ? [h('h2', {}, 'Been here?'), form] : null,
+      open,
       h('h2', {}, 'Edit history'),
       hist ? [
         h('p', { class: 'soft' }, `${hist.entries.length} ${hist.entries.length === 1 ? 'edit' : 'edits'} by ${hist.people} ${hist.people === 1 ? 'person' : 'people'}`),
@@ -186,7 +194,7 @@ export function setupExplore(map: AppMap, store: TrailStore, opts: { active: () 
     ];
   }
 
-  function placeView(p: Place) {
+  function placeView(p: Place, open: HTMLElement) {
     const site = /^https?:\/\//.test(p.website) && URL.canParse(p.website) ? p.website : '';
     return [
       back(),
@@ -197,6 +205,7 @@ export function setupExplore(map: AppMap, store: TrailStore, opts: { active: () 
         p.phone ? [h('dt', {}, 'Phone'), h('dd', {}, h('a', { class: 'link', href: 'tel:' + p.phone.replace(/[^\d+]/g, '') }, p.phone))] : null,
         site ? [h('dt', {}, 'Website'), h('dd', {}, h('a', { class: 'link', href: site, target: '_blank', rel: 'noopener' }, new URL(site).hostname))] : null),
       p.kind === 'hut' ? h('div', { class: 'warnbox' }, 'Call the hut before you go to confirm it’s open and ask about trail and snow conditions.') : null,
+      open,
     ];
   }
 
@@ -274,7 +283,7 @@ export function setupExplore(map: AppMap, store: TrailStore, opts: { active: () 
   }
 
   function render() {
-    const content = selected ? ('trail' in selected ? trailView(selected.trail, selected.history, selected.form, selected.failed) : placeView(selected.place)) : overview();
+    const content = selected ? ('trail' in selected ? trailView(selected.trail, selected.history, selected.form, selected.open, selected.failed) : placeView(selected.place, selected.open)) : overview();
     root.replaceChildren(...h('div', {}, ...((content as unknown[]).flat() as never[])).childNodes);
   }
 
@@ -308,7 +317,7 @@ export function setupExplore(map: AppMap, store: TrailStore, opts: { active: () 
   map.on('click', (e) => {
     if (!opts.canSelect()) return;
     const place = placeAt(e.point);
-    if (place) return select({ place });
+    if (place) return openPlace(place);
     if (isWide()) {
       if (map.queryRenderedFeatures(e.point, { layers: ['wide-hit'] })[0]) goTo(e.lngLat.lng, e.lngLat.lat, 13.2);
       return;

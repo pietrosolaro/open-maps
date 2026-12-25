@@ -21,6 +21,7 @@
     "@tmcw/togeojson": "^7.1.4",
     "fflate": "^0.8.4",
     "hono": "^5.0.3",
+    "mangrove-reviews": "^0.17.1",
     "maplibre-contour": "^0.2.0",
     "maplibre-gl": "^6.23.0"
   },

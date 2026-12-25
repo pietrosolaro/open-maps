@@ -63,6 +63,9 @@ opening it to many people.
 | Trails, peaks, huts | Postpass (Geofabrik), loaded in ~7 km squares, kept for a week in the browser | Overpass servers |
 | Edit counts, dates, history | OpenStreetMap API, only when a view needs them | Shown as unknown |
 | Routes and heights | Valhalla (FOSSGIS) | Error with retry |
+| Good places to run | Postpass: paths, water, parks, big roads and signed routes, scored in `src/run/`. An estimate, not a count of runners | Error with retry |
+| Photos | Wikimedia Commons and Panoramax, only when scrolled to, kept for a week. Shown with author and licence | "Busy", with retry |
+| Reviews | Mangrove, an open review service (CC BY 4.0). Signed with a key kept in the browser, so there's no account | Message |
 | Place search | Nominatim, only on submit (its policy forbids search-as-you-type) | Error message |
 | Base map / terrain | OpenFreeMap / Mapzen terrain tiles on AWS | Trails on a plain background |
 
@@ -96,9 +99,12 @@ back. Unticking the option deletes everything the user shared. Logic: `server/he
 | Path | What |
 |---|---|
 | `src/main.ts`, `src/map.ts` | Start-up, tabs and search; map style and layers |
-| `src/ui/` | The three panels (explore, planner, walks) and the trail check form |
+| `src/ui/` | The panels (hike, run, plan, walks), the T1 to T6 guide, photos, reviews and the trail check form |
 | `src/osm/` | Loading trails, edit history, search, and writing edits |
 | `src/trails/trails.ts` | Trail trust logic (difficulty, checked, freshness, warnings) |
+| `src/trails/confidence.ts` | The score out of 10 for a difficulty rating, per trail and per route |
+| `src/run/` | Scoring paths for running |
+| `src/open/` | Open photos and reviews |
 | `src/route/` | Route planning, heights, time, per-stretch difficulty and trust |
 | `src/export/` | GPX and FIT course files |
 | `src/walks/` | GPX / TCX / FIT / Strava import; walks saved in the browser (IndexedDB) |

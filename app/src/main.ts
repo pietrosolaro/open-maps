@@ -7,6 +7,7 @@ import { searchPlaces } from './osm/search.ts';
 import { setupExplore } from './ui/explore.ts';
 import { setupPlanner } from './ui/planner.ts';
 import { RUN_LAYERS, setupRun } from './ui/run.ts';
+import { watchForUpdate } from './ui/update.ts';
 import { setupWalks } from './ui/walks.ts';
 import { $, h } from './ui/dom.ts';
 
@@ -49,6 +50,8 @@ $('tabs').addEventListener('click', cursor);
 void setupWalks(map, store, { show: () => showTab('walks'), heatChanged: () => explore.loadHeat(true), openTrail: (t) => void explore.openTrail(t) });
 if (localStorage.getItem('opentrails.activity') === 'run') showTab('run');
 if (osmLogin === 'failed') alert('OpenStreetMap sign-in didn’t work. Please try again.');
+
+watchForUpdate();
 
 // ---------- Search ----------
 

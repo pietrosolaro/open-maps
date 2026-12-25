@@ -206,3 +206,6 @@ h2 + .conf { margin-top: 0; }
 .starpick button.on { color: #d18a00; }
 .ask :is(textarea, input) { width: 100%; margin-top: 5px; padding: 9px 11px; font: inherit; color: inherit; background: var(--paper); border: 1.5px solid #b9c4bd; border-radius: 10px; }
 .ask textarea { resize: vertical; }
+
+.update { position: fixed; z-index: 9; left: 50%; top: 16px; translate: -50% 0; display: flex; align-items: center; gap: 14px; padding: 9px 9px 9px 18px; border-radius: 14px; background: var(--paper); box-shadow: var(--shadow); font-weight: 600; white-space: nowrap; }
+@media (max-width: 760px) { .update { top: 84px; } }

@@ -1,10 +1,10 @@
 // Explore: trails for wherever the map is, coloured by difficulty or by how far to trust them.
-import { type AppMap, type maplibregl, TRAIL_LAYERS, fit, fly, setData } from '../map.ts';
+import { type AppMap, type maplibregl, TRAIL_LAYERS, WIDE_ROUTE, fit, fly, setData } from '../map.ts';
 import { cellBbox, cellOf, cellsFor, intersects, type Bbox, type CellKey } from '../osm/cells.ts';
 import { bboxOf } from '../osm/fetch.ts';
 import { fetchHistory } from '../osm/history.ts';
 import type { TrailStore } from '../osm/store.ts';
-import { type WideTrail, fetchWide, wideBbox, wideCells } from '../osm/wide.ts';
+import { type WideCell, fetchWide, wideBbox, wideCells } from '../osm/wide.ts';
 import { NearLines } from '../run/near.ts';
 import { fetchRoutes } from '../run/run.ts';
 import { type Heatmap, fetchHeatmap } from '../heatmap/client.ts';
@@ -32,7 +32,7 @@ export function setupExplore(map: AppMap, store: TrailStore, opts: { active: () 
   const hidden = new Set<string>();
   let heat: Heatmap | null = null;
   let state: 'far' | 'loading' | 'ready' | 'error' = 'far';
-  const wide = new Map<CellKey, WideTrail[]>();
+  const wide = new Map<CellKey, WideCell>();
   const isWide = () => map.getZoom() < MIN_ZOOM;
   let selected: { trail: Trail; history: History | null; form: HTMLElement; open: HTMLElement; failed?: boolean } | { place: Place; open: HTMLElement } | null = null;
   let view = 0;
@@ -80,7 +80,9 @@ export function setupExplore(map: AppMap, store: TrailStore, opts: { active: () 
   }
 
   function drawWide() {
-    const all = new Map([...wide.values()].flat().map((t) => [t.id, t]));
+    const all = new Map([...wide.values()].flatMap((c) => c.trails).map((t) => [t.id, t]));
+    // A route crossing two squares arrives as two clipped halves, so both are drawn.
+    setData(map, 'wide-routes', [...wide.values()].flatMap((c) => c.routes).map((t) => ({ type: 'Feature', properties: { id: t.id }, geometry: { type: 'MultiLineString', coordinates: t.lines } })));
     setData(map, 'wide', [...all.values()].map((t) => ({ type: 'Feature', properties: { id: t.id, level: t.sac || '0', sac: sacInfo(t.sac).colour }, geometry: { type: 'LineString', coordinates: t.coords } })));
   }
 
@@ -109,8 +111,8 @@ export function setupExplore(map: AppMap, store: TrailStore, opts: { active: () 
     for (const id of TRAIL_LAYERS) map.setPaintProperty(id, 'line-color', ['get', mode]);
     map.setFilter('trails', ['all', ['!=', ['get', 'level'], '0'], ['!', ['in', ['get', 'level'], ['literal', levels]]]]);
     map.setFilter('trails-unrated', ['all', ['==', ['get', 'level'], '0'], ['!', ['in', ['get', 'level'], ['literal', levels]]]]);
-    for (const id of ['wide', 'wide-unrated']) map.setFilter(id, ['all', [id === 'wide' ? '!=' : '==', ['get', 'level'], '0'], ['!', ['in', ['get', 'level'], ['literal', levels]]]]);
-    for (const id of ['trails-casing', 'trails-hit', 'wide-casing', 'wide-hit']) map.setFilter(id, ['!', ['in', ['get', 'level'], ['literal', levels]]]);
+    for (const id of ['wide', 'wide-casing', 'wide-unrated']) map.setFilter(id, ['all', [id === 'wide-unrated' ? '==' : '!=', ['get', 'level'], '0'], ['!', ['in', ['get', 'level'], ['literal', levels]]]]);
+    for (const id of ['trails-casing', 'trails-hit', 'wide-hit']) map.setFilter(id, ['!', ['in', ['get', 'level'], ['literal', levels]]]);
   }
 
   async function refresh() {
@@ -213,7 +215,7 @@ export function setupExplore(map: AppMap, store: TrailStore, opts: { active: () 
     if (mode === 'sac' || isWide()) {
       return [...Object.entries(SAC), ['0', UNRATED] as const, ['track', TRACK] as const].filter(([level]) => hidden.has(level) || levels.includes(level)).map(([level, info]) => h('li', {},
         h('button', { 'aria-pressed': String(!hidden.has(level)), title: 'Show or hide on the map', onclick: () => { hidden.has(level) ? hidden.delete(level) : hidden.add(level); restyle(); render(); } },
-          h('i', { c: info.colour, class: level === '0' ? 'dash' : '' }), h('span', {}, h('b', {}, SAC[level] ? `T${level} ${info.label}` : info.label), h('small', {}, info.desc)),
+          h('i', { c: level === '0' && isWide() ? '#a9b2ad' : info.colour, class: level === '0' && !isWide() ? 'dash' : '' }), h('span', {}, h('b', {}, SAC[level] ? `T${level} ${info.label}` : info.label), h('small', {}, info.desc)),
           h('span', { class: 'n' }, levels.filter((l) => l === level).length))));
     }
     const k = heat?.minPeople ?? 5;
@@ -254,12 +256,12 @@ export function setupExplore(map: AppMap, store: TrailStore, opts: { active: () 
     }
     if (isWide()) {
       const b = map.getBounds(), box: Bbox = [b.getWest(), b.getSouth(), b.getEast(), b.getNorth()];
-      const seen = new Map([...wide.values()].flat().filter((t) => intersects(bboxOf(t.coords), box)).map((t) => [t.id, t.sac || '0']));
+      const seen = new Map([...wide.values()].flatMap((c) => c.trails).filter((t) => intersects(bboxOf(t.coords), box)).map((t) => [t.id, t.sac || '0']));
       return [
         h('div', { class: 'status', role: 'status' }, state === 'loading' ? [h('span', { class: 'spin' }), 'Loading the longer trails…']
           : state === 'error' ? [h('span', { class: 'err' }, 'The free trail servers are busy.'), h('button', { class: 'btn small', onclick: () => void refresh() }, 'Try again')]
-            : h('span', {}, seen.size ? 'Showing the longer trails. Tap one, or zoom in, to see them all.' : 'No long trails mapped here. Try moving the map.')),
-        h('ul', { class: 'legend' }, legend([...seen.values()])),
+            : h('span', {}, seen.size ? 'Showing marked routes and longer trails. Tap one, or zoom in, to see them all.' : 'No long trails mapped here. Try moving the map.')),
+        h('ul', { class: 'legend' }, [...wide.values()].some((c) => c.routes.length) ? h('li', {}, h('div', {}, h('i', { c: WIDE_ROUTE }), h('span', {}, h('b', {}, 'Marked route'), h('small', {}, 'Signed or official, could be any difficulty')))) : null, legend([...seen.values()])),
         seen.size ? h('p', { class: 'note' }, guideLink('What do T1 to T6 mean?')) : null,
       ];
     }
@@ -319,7 +321,7 @@ export function setupExplore(map: AppMap, store: TrailStore, opts: { active: () 
     const place = placeAt(e.point);
     if (place) return openPlace(place);
     if (isWide()) {
-      if (map.queryRenderedFeatures(e.point, { layers: ['wide-hit'] })[0]) goTo(e.lngLat.lng, e.lngLat.lat, 13.2);
+      if (map.queryRenderedFeatures(e.point, { layers: ['wide-hit', 'wide-routes'] })[0]) goTo(e.lngLat.lng, e.lngLat.lat, 13.2);
       return;
     }
     // The line under the finger wins over a neighbour that's merely close.

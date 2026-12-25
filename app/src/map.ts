@@ -11,6 +11,8 @@ maplibregl.setWorkerUrl(workerUrl);
 
 const VIEW_KEY = 'opentrails.view';
 const FONT = ['Noto Sans Regular'];
+/** Neutral on purpose: a marked route can be any difficulty, so it mustn't look like a level. */
+export const WIDE_ROUTE = '#5b6b7a';
 export const TRAIL_LAYERS = ['trails', 'trails-unrated'];
 
 const dem = new mlcontour.DemSource({ url: 'https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png', encoding: 'terrarium', maxzoom: 13, worker: true });
@@ -45,9 +47,11 @@ async function buildStyle(): Promise<StyleSpecification> {
   const ours: LayerSpecification[] = [
     { id: 'satellite', type: 'raster', source: 'satellite', layout: { visibility: 'none' } },
     // Zoomed out: longer trails only. Zoomed in: everything.
-    line('wide-casing', 'wide', { 'line-color': '#fff', 'line-width': 3.2, 'line-opacity': 0.7 }, { maxzoom: 12 }),
+    line('wide-routes-casing', 'wide-routes', { 'line-color': '#fff', 'line-width': 4, 'line-opacity': 0.8 }, { maxzoom: 12 }),
+    line('wide-routes', 'wide-routes', { 'line-color': WIDE_ROUTE, 'line-width': ['interpolate', ['linear'], ['zoom'], 9, 1.2, 12, 2.2] }, { maxzoom: 12 }),
+    line('wide-casing', 'wide', { 'line-color': '#fff', 'line-width': 3.2, 'line-opacity': 0.7 }, { maxzoom: 12, filter: ['!=', ['get', 'level'], '0'] }),
     line('wide', 'wide', { 'line-color': ['get', 'sac'], 'line-width': ['interpolate', ['linear'], ['zoom'], 9, 1.1, 12, 1.9] }, { maxzoom: 12, filter: ['!=', ['get', 'level'], '0'] }),
-    { ...line('wide-unrated', 'wide', { 'line-color': ['get', 'sac'], 'line-width': 1.3, 'line-dasharray': [2.2, 1.2] }, { maxzoom: 12, filter: ['==', ['get', 'level'], '0'] }), layout: { 'line-join': 'round' } } as LayerSpecification,
+    { ...line('wide-unrated', 'wide', { 'line-color': ['get', 'sac'], 'line-width': 0.9, 'line-opacity': 0.4 }, { maxzoom: 12, filter: ['==', ['get', 'level'], '0'] }), layout: { 'line-join': 'round' } } as LayerSpecification,
     line('wide-hit', 'wide', { 'line-width': 14, 'line-opacity': 0 }, { maxzoom: 12 }),
     line('trails-casing', 'trails', { 'line-color': '#fff', 'line-width': perTrack([2.2, 5], [3, 8]), 'line-opacity': 0.85 }, { minzoom: 12 }),
     line('trail-selected', 'trails', { 'line-color': '#14201a', 'line-width': grow(7, 13) }, { minzoom: 12, filter: ['==', ['get', 'id'], ''] }),
@@ -84,7 +88,7 @@ async function buildStyle(): Promise<StyleSpecification> {
       dem: { type: 'raster-dem', encoding: 'terrarium', tiles: [dem.sharedDemProtocolUrl], maxzoom: 13, tileSize: 256, attribution: 'Terrain: <a href="https://github.com/tilezen/joerd/blob/master/docs/attribution.md">Mapzen</a>' },
       contours: { type: 'vector', maxzoom: 15, tiles: [dem.contourProtocolUrl({ thresholds: { 11: [200, 1000], 12: [100, 500], 14: [50, 250], 15: [20, 100] }, contourLayer: 'contours', elevationKey: 'ele', levelKey: 'level' })] },
       satellite: { type: 'raster', tiles: ['https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}'], tileSize: 256, maxzoom: 17, attribution: 'Imagery © Esri' },
-      trails: { ...empty, attribution: OSM }, places: empty, wide: empty, run: empty, walks: empty, route: empty, alternates: empty,
+      trails: { ...empty, attribution: OSM }, places: empty, wide: empty, 'wide-routes': empty, run: empty, walks: empty, route: empty, alternates: empty,
     },
   };
 }
@@ -142,7 +146,7 @@ export async function createMap() {
 
 export type AppMap = Awaited<ReturnType<typeof createMap>>;
 export const showLayers = (map: AppMap, ids: string[], on: boolean) => ids.forEach((id) => map.setLayoutProperty(id, 'visibility', on ? 'visible' : 'none'));
-export const HIKE_LAYERS = ['wide-casing', 'wide', 'wide-unrated', 'wide-hit', 'trails-casing', 'trail-selected', 'trails', 'trails-unrated', 'trails-hit', 'places'];
+export const HIKE_LAYERS = ['wide-routes-casing', 'wide-routes', 'wide-casing', 'wide', 'wide-unrated', 'wide-hit', 'trails-casing', 'trail-selected', 'trails', 'trails-unrated', 'trails-hit', 'places'];
 export const setData = (map: AppMap, source: string, features: GeoJSON.Feature[]) =>
   (map.getSource(source) as GeoJSONSource).setData({ type: 'FeatureCollection', features });
 

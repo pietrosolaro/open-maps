@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { type ContributionRow, computeHeatmap, validContribution } from '../server/heatmap.ts';
-import { isoWeek, matchTrails, toContribution, trimEnds } from '../src/heatmap/contribution.ts';
+import { isoWeek, matchTrails, shareablePart, toContribution, trimEnds } from '../src/heatmap/contribution.ts';
 import type { Coord, Walk } from '../src/walks/types.ts';
 import { trackLengthM } from '../src/walks/types.ts';
 
@@ -45,7 +45,7 @@ describe('toContribution', () => {
   it('shares trails, week and coarse start only', () => {
     const coords = line(-4.8, 43.19, 300);
     const walk: Walk = { id: 'strava:9', source: 'strava_api', name: 'x', sport: 'hike', startTime: '2026-07-01T08:10:00Z', distanceM: 3300, coords };
-    const c = toContribution(walk, [{ id: 'A', coords: line(-4.8, 43.2, 50) }], () => 0)!;
+    const c = toContribution(walk, shareablePart(walk, () => 0)!, [{ id: 'A', coords: line(-4.8, 43.2, 50) }])!;
     expect(c).toEqual({ walkKey: 'strava:9', week: '2026-W27', trailIds: ['A'], startCell: [-480, 4319], startSlot: Math.floor(Date.parse('2026-07-01T08:10:00Z') / 1_800_000) });
     expect(JSON.stringify(c)).not.toMatch(/43\.19\d/);
   });

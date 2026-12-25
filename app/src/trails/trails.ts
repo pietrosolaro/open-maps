@@ -1,85 +1,79 @@
-// Trail data model and the "how far can you trust this trail" logic from the original demo.
-
-/** [date, OSM user, sac_scale value after the edit, kind] where kind 2 = sac set, 1 = sac changed, 0 = other edit */
-export type HistoryEntry = [string, string, string, number];
+// What we know about a trail, and how far to trust it. Everything comes from OpenStreetMap.
 
 export interface Trail {
+  /** "w" + OSM way id. Also the id used by the heatmap. */
   id: string;
+  osmId: number;
   name: string;
+  /** SAC level '1'–'6', or '' when nobody has rated it. */
   sac: string;
   surface: string;
-  contributors: number;
-  history: HistoryEntry[];
+  visibility: string;
+  access: string;
+  /** How many times the trail has been edited, counting its creation. null until looked up. */
+  version: number | null;
+  edited: string;
+  editor: string;
   coords: [number, number][];
 }
 
-export interface Place { lon: number; lat: number; name: string; ele: number }
+export interface Place {
+  id: string; kind: 'peak' | 'hut' | 'shelter'; lon: number; lat: number; name: string;
+  ele: number | null; phone: string; website: string;
+}
 
-export interface PicosData { trails: Trail[]; peaks: Place[]; huts: Place[] }
+export interface History {
+  entries: { date: string; user: string; sac: string; change: 'rated' | 'rerated' | 'unrated' | 'other' }[];
+  people: number;
+  rerated: number;
+  /** People who edited the trail since it got its rating, and left the rating alone. */
+  agree: number;
+}
 
-export const SAC: Record<string, { color: string; label: string; desc: string }> = {
-  '1': { color: '#6abf4b', label: 'T1 · Hiking', desc: 'Marked trail, no special gear' },
-  '2': { color: '#d4c445', label: 'T2 · Mountain hiking', desc: 'Some surefootedness required' },
-  '3': { color: '#e8922a', label: 'T3 · Demanding mountain', desc: 'Good surefootedness, exposure' },
-  '4': { color: '#d94f3a', label: 'T4 · Alpine hiking', desc: 'Route-finding, some scrambling' },
-  '5': { color: '#b034c4', label: 'T5 · Demanding alpine', desc: 'Advanced mountaineering skills' },
-  '6': { color: '#4a6ee0', label: 'T6 · Difficult alpine', desc: 'Expert, ropes often needed' },
+export const SAC: Record<string, { colour: string; label: string; desc: string }> = {
+  '1': { colour: '#1f9d55', label: 'Hiking', desc: 'Well-made path, no special gear' },
+  '2': { colour: '#d99a00', label: 'Mountain hiking', desc: 'Steep in places, sure feet needed' },
+  '3': { colour: '#ee6c1a', label: 'Demanding mountain hiking', desc: 'Exposed spots, hands may help' },
+  '4': { colour: '#d3212c', label: 'Alpine hiking', desc: 'Route-finding, some scrambling' },
+  '5': { colour: '#9026b8', label: 'Demanding alpine hiking', desc: 'Climbing sections, experience essential' },
+  '6': { colour: '#1d2fb0', label: 'Difficult alpine hiking', desc: 'Expert terrain, often unmarked' },
 };
+export const UNRATED = { colour: '#6f7d76', label: 'Not rated', desc: 'Difficulty unknown, could be anything' };
+export const GOOD = '#1f9d55', FAIR = '#d99a00', POOR = '#d3212c', UNKNOWN = '#a3ada7';
+
+const LEVELS: Record<string, string> = {
+  strolling: '1', hiking: '1', mountain_hiking: '2', demanding_mountain_hiking: '3',
+  alpine_hiking: '4', demanding_alpine_hiking: '5', difficult_alpine_hiking: '6',
+};
+/** OSM sac_scale tag → level. A trail tagged with several gets the hardest. */
+export const sacLevel = (tag: string | undefined): string =>
+  (tag ?? '').split(';').map((v) => LEVELS[v.trim()] ?? '').sort().at(-1) ?? '';
+
+export const sacInfo = (level: string) => SAC[level] ?? UNRATED;
+export const sacName = (level: string) => (SAC[level] ? `T${level} ${SAC[level].label}` : UNRATED.label);
 
 export type ColourMode = 'sac' | 'confidence' | 'freshness' | 'popularity';
 
-export const GOOD = '#6abf4b', OK = '#d4c445', BAD = '#d94f3a';
-
-export function ageYears(date: string | undefined, now = new Date()): number {
-  return date ? (now.getTime() - new Date(date + 'T00:00:00Z').getTime()) / (365.25 * 24 * 3600 * 1000) : 99;
+export function ageYears(date: string, now = new Date()): number {
+  return date ? (now.getTime() - Date.parse(date + 'T00:00:00Z')) / (365.25 * 864e5) : 99;
+}
+export const confidenceColour = (edits: number | null) => (edits === null ? UNKNOWN : edits >= 4 ? GOOD : edits >= 2 ? FAIR : POOR);
+export function freshnessColour(edited: string, now = new Date()) {
+  if (!edited) return UNKNOWN;
+  const y = ageYears(edited, now);
+  return y <= 2 ? GOOD : y <= 5 ? FAIR : POOR;
 }
 
-export const lastEdit = (t: Trail) => t.history[t.history.length - 1];
-export const sacChanges = (t: Trail) => t.history.filter((h) => h[3] === 1).length;
-
-export function confidenceColour(t: Trail) {
-  return t.contributors >= 4 ? GOOD : t.contributors >= 2 ? OK : BAD;
-}
-
-export function freshnessColour(t: Trail, now = new Date()) {
-  const y = ageYears(lastEdit(t)?.[0], now);
-  return y <= 2 ? GOOD : y <= 5 ? OK : BAD;
-}
-
-export function trailWarnings(t: Trail, now = new Date()): { good: boolean; text: string }[] {
+/** Plain-language reasons to trust or doubt a trail. History adds detail once it's loaded. */
+export function trailNotes(t: Trail, h: History | null, now = new Date()): { good: boolean; text: string }[] {
   const out: { good: boolean; text: string }[] = [];
-  const chg = sacChanges(t);
-  if (chg > 0) out.push({ good: false, text: `SAC rating changed ${chg}× over time` });
-  if (ageYears(lastEdit(t)?.[0], now) > 5) out.push({ good: false, text: 'Not edited in over 5 years' });
-  if (t.contributors <= 1) out.push({ good: false, text: 'Only one contributor ever' });
-  if (t.contributors >= 4 && chg === 0) out.push({ good: true, text: `Rating stable across ${t.contributors} contributors` });
+  if (!t.sac) out.push({ good: false, text: 'Nobody has rated its difficulty. Don’t assume it’s easy.' });
+  if (/^(no|private)$/.test(t.access)) out.push({ good: false, text: 'Marked as closed or private.' });
+  if (/^(bad|horrible|no)$/.test(t.visibility)) out.push({ good: false, text: 'The path is hard to see on the ground.' });
+  if (h && h.rerated > 0) out.push({ good: false, text: `Mappers changed the difficulty ${h.rerated === 1 ? 'once' : h.rerated + ' times'}.` });
+  const edited = t.edited || h?.entries.at(-1)?.date;
+  if (edited && ageYears(edited, now) > 5) out.push({ good: false, text: 'Not checked by a mapper in over 5 years.' });
+  if (h ? h.people <= 1 : t.version === 1) out.push({ good: false, text: 'Only one person has ever mapped it.' });
+  if (h && h.agree >= 3 && h.rerated === 0 && t.sac) out.push({ good: true, text: `${h.agree} mappers have kept this difficulty rating.` });
   return out;
-}
-
-export function escapeHtml(s: string): string {
-  return s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
-}
-
-const sacShort = (v: string) => (SAC[v] ? 'T' + v : '—');
-
-export function trailPopupHtml(t: Trail, people?: number, now = new Date()): string {
-  const info = SAC[t.sac];
-  const last = lastEdit(t);
-  const warn = trailWarnings(t, now)
-    .map((w) => `<div class="${w.good ? 'good' : 'warn'}">${w.good ? '✓' : '⚠'} ${escapeHtml(w.text)}</div>`)
-    .join('');
-  const rows = [...t.history].reverse().map((e, i) => {
-    const [what, cls] = e[3] === 2 ? [`set ${sacShort(e[2])}`, 'w-set'] : e[3] === 1 ? [`→ ${sacShort(e[2])}`, 'w-chg'] : ['other edit', 'w-oth'];
-    return `<tr class="${i === 0 ? 'latest' : ''}"><td>${escapeHtml(e[0])}</td><td>${escapeHtml(e[1])}</td><td class="${cls}">${what}</td></tr>`;
-  }).join('');
-  return `<div class="pc">
-    <div class="pc-name">${escapeHtml(t.name || 'Unnamed path')}</div>
-    <div class="pc-sub">SAC ${sacShort(t.sac)}${t.surface ? ' · ' + escapeHtml(t.surface) : ''}</div>
-    ${info ? `<div class="pc-diff" style="--c:${info.color}">${escapeHtml(info.label)}</div>` : ''}
-    ${warn}
-    ${people ? `<div class="good">♥ Walked by ${people} independent people recently</div>` : ''}
-    ${last ? `<div class="pc-last"><span>Last edited by</span><b>${escapeHtml(last[1])}</b><small>${escapeHtml(last[0])} · ${t.history.length} edits</small></div>` : ''}
-    <div class="pc-tbl-title"><span>All contributions</span><span>${t.history.length} edits · ${t.contributors} people</span></div>
-    <div class="tbl"><table><thead><tr><th>Date</th><th>Contributor</th><th>Change</th></tr></thead><tbody>${rows}</tbody></table></div>
-  </div>`;
 }

@@ -11,16 +11,17 @@
     "publish:pages": "npm run build && node scripts/publish-pages.ts",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "extract-demo": "node scripts/extract-demo-data.ts",
     "dev:worker": "npm run build && wrangler d1 migrations apply opentrails --local && wrangler dev",
     "deploy": "npm run build && wrangler d1 migrations apply opentrails --remote && wrangler deploy"
   },
   "dependencies": {
+    "@fontsource-variable/source-sans-3": "^5.3.2",
     "@garmin/fitsdk": "^21.223.0",
     "@hono/node-server": "^2.1.13",
     "@tmcw/togeojson": "^7.1.4",
     "fflate": "^0.8.4",
     "hono": "^5.0.3",
+    "maplibre-contour": "^0.2.0",
     "maplibre-gl": "^6.23.0"
   },
   "devDependencies": {

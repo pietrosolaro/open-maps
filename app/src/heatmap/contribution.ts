@@ -68,8 +68,15 @@ export function matchTrails(track: Coord[], trails: MatchTrail[], toleranceM = 3
     (grid.get(Math.floor(x / CELL) + ',' + Math.floor(y / CELL)) ?? []).some((i) =>
       pointSegDist(x, y, pts[i - 1][0], pts[i - 1][1], pts[i][0], pts[i][1]) <= toleranceM);
 
+  const xs = pts.map((p) => p[0]), ys = pts.map((p) => p[1]);
+  const span = (v: number[]) => v.reduce(([a, b], x) => [Math.min(a, x), Math.max(b, x)], [Infinity, -Infinity]);
+  const [x0, x1] = span(xs), [y0, y1] = span(ys);
+
   const out: string[] = [];
   for (const t of trails) {
+    // A trail that never comes near the walk's bounding box can't match; skip the detailed check.
+    const tp = t.coords.map(proj);
+    if (!tp.some(([x, y]) => x >= x0 - 1000 && x <= x1 + 1000 && y >= y0 - 1000 && y <= y1 + 1000)) continue;
     let covered = 0, total = 0;
     for (let i = 1; i < t.coords.length; i++) {
       // Sample each trail segment every ~10 m so long straight segments count properly.
@@ -96,18 +103,23 @@ export function isoWeek(d: Date): string {
   return `${year}-W${String(week).padStart(2, '0')}`;
 }
 
-/** null when the walk has no date or touches no known trail after trimming. */
-export function toContribution(walk: Walk, trails: MatchTrail[], rand = Math.random): Contribution | null {
+/** The part of a walk that may be used at all: null when it has no date or is too short to trim. */
+export function shareablePart(walk: Walk, rand = Math.random): Coord[] | null {
   if (!walk.startTime) return null;
   const trimmed = trimEnds(walk.coords, rand);
-  const trailIds = matchTrails(trimmed, trails);
-  if (!trailIds.length) return null;
+  return trimmed.length >= 2 ? trimmed : null;
+}
+
+/** null when the shareable part follows no known trail. */
+export function toContribution(walk: Walk, part: Coord[], trails: MatchTrail[]): Contribution | null {
+  const trailIds = matchTrails(part, trails);
+  if (!trailIds.length || !walk.startTime) return null;
   const start = new Date(walk.startTime);
   return {
     walkKey: walk.id,
     week: isoWeek(start),
-    trailIds,
-    startCell: [Math.floor(trimmed[0][0] * 100), Math.floor(trimmed[0][1] * 100)],
+    trailIds: trailIds.slice(0, 500),
+    startCell: [Math.floor(part[0][0] * 100), Math.floor(part[0][1] * 100)],
     startSlot: Math.floor(start.getTime() / 1_800_000),
   };
 }

@@ -1,8 +1,10 @@
 # OpenTrails web app
 
-Map of the Picos de Europa trails from OpenStreetMap, coloured by difficulty (SAC), confidence
-(how many people have edited them) and freshness (when they were last edited). You can bring in
-your own walks from GPX/TCX/FIT files, your Strava archive, or by connecting Strava.
+Hiking map of the whole world from live OpenStreetMap data. Trails are coloured by difficulty (SAC),
+how well checked they are (number of edits), freshness (last edit) and popularity. Plan routes within
+a difficulty limit, see the height profile and how far to trust each route, and export GPX or FIT.
+Bring in your own walks from GPX/TCX/FIT files, your Strava archive, or by connecting Strava, and
+send what you saw on the trail back to OpenStreetMap.
 
 ## Run it locally
 
@@ -51,6 +53,34 @@ every user, so the app fetches full-resolution tracks only when someone opens a 
 Without Strava you can still import your whole history: Strava → Settings → My Account →
 Download or Delete Your Account → Request your archive, then drop the ZIP on the app.
 
+## Map data services
+
+All free public services, used directly from the browser. Fine for a beta; cache or self-host before
+opening it to many people.
+
+| What | Service | If it's down |
+|---|---|---|
+| Trails, peaks, huts | Postpass (Geofabrik), loaded in ~7 km squares, kept for a week in the browser | Overpass servers |
+| Edit counts, dates, history | OpenStreetMap API, only when a view needs them | Shown as unknown |
+| Routes and heights | Valhalla (FOSSGIS) | Error with retry |
+| Place search | Nominatim, only on submit (its policy forbids search-as-you-type) | Error message |
+| Base map / terrain | OpenFreeMap / Mapzen terrain tiles on AWS | Trails on a plain background |
+
+"Checked" counts edits, not people: the number of different people is only known from a trail's full
+history, which is loaded when you open it.
+
+## Editing OpenStreetMap
+
+Off until there's a client ID. Once, from any OpenStreetMap account:
+
+1. Go to https://www.openstreetmap.org/oauth2/applications/new
+2. Redirect URIs, one per line: the site's exact address (e.g. `https://pietrosolaro.github.io/open-maps/`)
+   and `http://127.0.0.1:5173/` for local work. Untick "Confidential application". Tick only "Modify the map".
+3. Put the Client ID (public, not a secret) in `app/.env.production` as `VITE_OSM_CLIENT_ID=...` and rebuild.
+
+People then sign in with their own OSM account, answer up to three questions about a trail they walked,
+and approve the exact tag changes before they're sent. Nothing is edited automatically.
+
 ## Heatmap
 
 Opt-in, under My walks, for Strava-connected users (one Strava account = one person). Each walk is
@@ -65,18 +95,20 @@ back. Unticking the option deletes everything the user shared. Logic: `server/he
 
 | Path | What |
 |---|---|
-| `src/main.ts` | Map, trail colouring, popups, "My walks" panel |
-| `src/trails/trails.ts` | Trail trust logic (confidence, freshness, warnings) |
-| `src/walks/parse.ts` | GPX / TCX / FIT / .gz / Strava archive import |
-| `src/walks/store.ts` | Walks saved in the browser (IndexedDB) |
+| `src/main.ts`, `src/map.ts` | Start-up, tabs and search; map style and layers |
+| `src/ui/` | The three panels (explore, planner, walks) and the trail check form |
+| `src/osm/` | Loading trails, edit history, search, and writing edits |
+| `src/trails/trails.ts` | Trail trust logic (difficulty, checked, freshness, warnings) |
+| `src/route/` | Route planning, heights, time, per-stretch difficulty and trust |
+| `src/export/` | GPX and FIT course files |
+| `src/walks/` | GPX / TCX / FIT / Strava import; walks saved in the browser (IndexedDB) |
+| `src/heatmap/` | Matching walks to trails and sharing them (browser side) |
 | `server/` | API (Hono): Strava OAuth and proxy, heatmap. Runs on Node locally |
 | `worker/`, `wrangler.jsonc`, `migrations/` | Cloudflare Worker entry, D1 storage and schema |
-| `src/heatmap/` | Matching walks to trails and sharing them (browser side) |
-| `public/data/picos.json` | Trail data, extracted from the original demo by `npm run extract-demo` |
 
 ## Checks
 
 ```sh
-npm test          # parsers, heatmap rules, Strava OAuth and API (against a fake Strava)
+npm test          # map data, routing, exports, OSM edits, walk import, heatmap rules, Strava (all against fakes)
 npm run build     # typecheck + production build
 ```

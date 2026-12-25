@@ -2,43 +2,35 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <title>OpenTrails</title>
+    <meta name="description" content="Hiking maps you can trust. See how hard each trail is and how reliable its map data is, plan routes within your limit, and export them to your watch." />
+    <meta name="theme-color" content="#ffffff" />
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath d='M2 8h21l7 8-7 8H2z' fill='%23ffd400' stroke='%2314201a' stroke-width='2.5' stroke-linejoin='round'/%3E%3C/svg%3E" />
   </head>
-  <body>
-    <header>
-      <h1>OpenTrails</h1>
-      <span class="tag">Picos de Europa · beta</span>
-    </header>
-    <main>
-      <div id="map"></div>
-      <aside id="panel">
-        <nav class="tabs">
-          <button data-tab="trails" class="on">Trails</button>
-          <button data-tab="walks">My walks</button>
-        </nav>
-        <section id="tab-trails">
-          <h2>Colour trails by</h2>
-          <div class="modes" id="modes"></div>
-          <div id="legend"></div>
-          <p class="foot">Tap a trail for its full OpenStreetMap edit history. Confirm conditions with refugio guardians.</p>
-        </section>
-        <section id="tab-walks" hidden>
-          <h2>Strava</h2>
-          <div id="strava"></div>
-          <h2>Files</h2>
-          <label class="drop" id="drop">
-            <input type="file" id="files" multiple accept=".gpx,.tcx,.fit,.gz,.zip" />
-            <b>Drop GPX, TCX or FIT files here</b>
-            <span>or your whole Strava archive (.zip) from Strava → Settings → My Account → Download your account</span>
-          </label>
-          <div id="import-status" class="status"></div>
-          <h2>Walks <span id="walk-count"></span></h2>
-          <ul id="walk-list"></ul>
-          <p class="foot">Walks stay in this browser. Nothing is uploaded. <button class="btn" id="clear-walks">Delete all</button></p>
-        </section>
-      </aside>
-    </main>
+  <body data-sheet="half">
+    <div id="map"></div>
+    <div id="top">
+      <form id="search" role="search">
+        <svg class="mark" viewBox="0 0 32 32" aria-hidden="true"><path d="M2 8h21l7 8-7 8H2z" /></svg>
+        <input id="q" type="search" placeholder="Search for a place" aria-label="Search for a place" autocomplete="off" enterkeyhint="search" />
+        <button type="submit">Search</button>
+      </form>
+      <ul id="hits" hidden></ul>
+    </div>
+    <aside id="panel">
+      <button id="grip" aria-label="Show or hide the panel"><span></span></button>
+      <nav class="seg" id="tabs" aria-label="Sections">
+        <button data-tab="explore" aria-pressed="true">Explore</button>
+        <button data-tab="plan" aria-pressed="false">Plan a route</button>
+        <button data-tab="walks" aria-pressed="false">My walks</button>
+      </nav>
+      <div id="scroll">
+        <section id="tab-explore"></section>
+        <section id="tab-plan" hidden></section>
+        <section id="tab-walks" hidden></section>
+      </div>
+    </aside>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

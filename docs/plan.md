@@ -1,15 +1,15 @@
 # OpenTrails: plan
 
-Status: built in `app/`: trails map; walk import from files, the Strava archive and Strava sign-in;
-opt-in heatmap (80/20 version, see app/README.md); ready to deploy to Cloudflare. Next: routing,
-export and OSM edits in depth. iOS app last.
+Status: built in `app/`: worldwide trail map, route planning with a difficulty limit, GPX/FIT export,
+walk import, opt-in heatmap, and OpenStreetMap editing. Waiting on accounts only the owner can create:
+an OSM app ID (editing), a Strava app and Cloudflare (Strava sign-in and heatmap). iOS app last.
 
 OpenTrails starts as a **web app** and becomes an iOS app by wrapping the same code
 (Capacitor), which adds Apple Health and TestFlight. See "Web first" below.
 
 ## Where we start from
 
-`index.html` is a Leaflet map of the Anillo de Picos. Each trail is an OpenStreetMap
+The original demo (`anillo-picos-demo.html`) is a Leaflet map of the Anillo de Picos. Each trail is an OpenStreetMap
 (OSM) way, coloured by SAC difficulty, by **confidence** (how many people have edited
 it) or by **freshness** (how long since the last edit). Tapping a trail shows its full
 edit history. Refugios and peaks are overlaid.
@@ -148,11 +148,11 @@ Start as a web app, then wrap it for iOS:
 
 | Phase | Scope | Status |
 |---|---|---|
-| 0. Web foundations | MapLibre app showing the Picos trails with difficulty, confidence and freshness | done |
+| 0. Web foundations | Worldwide trail map with difficulty, checked, freshness and popularity | done |
 | 1. Strava, 80/20 | Strava sign-in, walk import (API, archive, files), opt-in heatmap, Cloudflare deploy | done, not yet deployed |
-| 2. Plan and export (in depth) | Routing with SAC limit, elevation profile, GPX/FIT export | next |
-| 3. OSM loop (in depth) | OSM login, post-walk questions, user-reviewed changesets | |
-| 4. Trust-aware routing | Confidence, freshness and popularity in routing costs; multi-day hut plans | |
+| 2. Plan and export (in depth) | Routing with SAC limit, stages between huts, elevation profile, GPX/FIT export | done |
+| 3. OSM loop (in depth) | OSM login, post-walk questions, user-reviewed changesets | built, needs an OSM client ID |
+| 4. Trust-aware routing | Now: each route shows its trust score and the best-checked alternative is marked. Later: confidence, freshness and popularity inside the routing engine's costs, which needs our own Valhalla server | partly done |
 | 5. iOS app (last) | Capacitor build, Apple Health import with heatmap opt-in, offline regions, TestFlight | |
 
 ## TestFlight
@@ -160,11 +160,12 @@ Start as a web app, then wrap it for iOS:
 TestFlight is Apple's beta channel. We upload a build, Apple reviews the first one
 (about a day), and friends install it through a public link and the TestFlight app.
 It takes up to 10,000 testers, and each build expires after 90 days. It's needed only
-from phase 4.
+from phase 5.
 
 ## What's needed from you
 
-- **Now:** where the web app is hosted, once there's something to share.
-- **Phase 4:** an Apple Developer Program account ($99 a year) and a Mac with Xcode.
+- **Editing:** register an OSM app and share its (public) client ID.
+- **Strava and heatmap:** a Strava API app and a Cloudflare account.
+- **Phase 5:** an Apple Developer Program account ($99 a year) and a Mac with Xcode.
 - **A test:** after your next Garmin hike, check whether the route shows up in Apple
   Health.

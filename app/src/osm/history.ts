@@ -1,4 +1,5 @@
 // The full edit history of one trail, fetched from OpenStreetMap when someone opens it.
+import { readCell, writeCells } from './cache.ts';
 import { type History, sacLevel } from '../trails/trails.ts';
 
 /** Edit facts for many trails at once: how many edits, when the last one was, and by whom. */
@@ -25,8 +26,30 @@ export function toHistory(versions: Version[]): History {
   return { entries, agree: since < 0 ? 0 : new Set(entries.slice(since).map((e) => e.user)).size, people: new Set(entries.map((e) => e.user)).size, rerated: entries.filter((e) => e.change === 'rerated').length };
 }
 
+const recent = new Map<number, History>();
+
+/** Always asks OpenStreetMap, so someone's own edit shows up straight away. */
 export async function fetchHistory(osmId: number): Promise<History> {
   const res = await fetch(`https://api.openstreetmap.org/api/0.6/way/${osmId}/history.json`);
   if (!res.ok) throw new Error(`OpenStreetMap answered ${res.status}`);
-  return toHistory(((await res.json()) as { elements: Version[] }).elements);
+  const history = toHistory(((await res.json()) as { elements: Version[] }).elements);
+  recent.set(osmId, history);
+  void writeCells(new Map([['history:' + osmId, history]]));
+  return history;
+}
+
+/** Histories for many trails, up to a week old, a few requests at a time. Failures are left out. */
+export async function histories(osmIds: number[], wanted: () => boolean = () => true): Promise<Map<number, History>> {
+  const queue = [...new Set(osmIds)], out = new Map<number, History>();
+  let failures = 0;
+  await Promise.all(Array.from({ length: 4 }, async () => {
+    for (let id = queue.shift(); id !== undefined && wanted() && failures < 5; id = queue.shift()) {
+      try {
+        const h = recent.get(id) ?? (await readCell<History>('history:' + id)) ?? (await fetchHistory(id));
+        recent.set(id, h);
+        out.set(id, h);
+      } catch { failures++; }
+    }
+  }));
+  return out;
 }

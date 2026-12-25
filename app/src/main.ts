@@ -1,11 +1,12 @@
 import '@fontsource-variable/source-sans-3';
-import { createMap, padding } from './map.ts';
+import { HIKE_LAYERS, createMap, padding, showLayers } from './map.ts';
 import './style.css'; // after the map's own styles, so ours win
 import { TrailStore } from './osm/store.ts';
 import { finishSignIn } from './osm/edit.ts';
 import { searchPlaces } from './osm/search.ts';
 import { setupExplore } from './ui/explore.ts';
 import { setupPlanner } from './ui/planner.ts';
+import { RUN_LAYERS, setupRun } from './ui/run.ts';
 import { setupWalks } from './ui/walks.ts';
 import { $, h } from './ui/dom.ts';
 
@@ -13,12 +14,21 @@ import { $, h } from './ui/dom.ts';
 const osmLogin = await finishSignIn();
 
 let tab = 'explore';
+let activity: 'hike' | 'run' = 'hike'; // which paths the map shows; Plan and My walks keep the last one
 const sheet = (s: 'peek' | 'half' | 'full') => { document.body.dataset.sheet = s; };
 
 function showTab(next: string) {
   tab = next;
   for (const b of document.querySelectorAll<HTMLButtonElement>('#tabs button')) b.setAttribute('aria-pressed', String(b.dataset.tab === next));
-  for (const t of ['explore', 'plan', 'walks']) $('tab-' + t).hidden = t !== next;
+  for (const t of ['explore', 'run', 'plan', 'walks']) $('tab-' + t).hidden = t !== next;
+  const nextActivity = next === 'run' ? 'run' : next === 'explore' ? 'hike' : activity;
+  if (nextActivity !== activity) {
+    activity = nextActivity;
+    localStorage.setItem('opentrails.activity', activity);
+    showLayers(map, HIKE_LAYERS, activity === 'hike');
+    showLayers(map, RUN_LAYERS, activity === 'run');
+    void (activity === 'run' ? run.refresh() : explore.refresh());
+  }
   if (document.body.dataset.sheet === 'peek') sheet('half');
   $('scroll').scrollTop = 0;
 }
@@ -31,11 +41,13 @@ $('grip').onclick = () => {
 
 const map = await createMap();
 const store = new TrailStore();
-const explore = setupExplore(map, store, { canSelect: () => tab !== 'plan', onSelect: () => showTab('explore') });
+const explore = setupExplore(map, store, { active: () => activity === 'hike', canSelect: () => tab !== 'plan' && activity === 'hike', onSelect: () => showTab('explore') });
+const run = setupRun(map, { active: () => activity === 'run' && tab === 'run' });
 setupPlanner(map, { active: () => tab === 'plan', placeAt: explore.placeAt });
 const cursor = () => { map.getCanvas().style.cursor = tab === 'plan' ? 'crosshair' : ''; };
 $('tabs').addEventListener('click', cursor);
 void setupWalks(map, store, { show: () => showTab('walks'), heatChanged: () => explore.loadHeat(true), openTrail: (t) => void explore.openTrail(t) });
+if (localStorage.getItem('opentrails.activity') === 'run') showTab('run');
 if (osmLogin === 'failed') alert('OpenStreetMap sign-in didn’t work. Please try again.');
 
 // ---------- Search ----------

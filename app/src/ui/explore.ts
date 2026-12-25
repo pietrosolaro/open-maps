@@ -4,28 +4,59 @@ import { cellBbox, cellOf, cellsFor, intersects, type Bbox, type CellKey } from 
 import { bboxOf } from '../osm/fetch.ts';
 import { fetchHistory } from '../osm/history.ts';
 import type { TrailStore } from '../osm/store.ts';
+import { type WideTrail, fetchWide, wideBbox, wideCells } from '../osm/wide.ts';
+import { NearLines } from '../run/near.ts';
+import { fetchRoutes } from '../run/run.ts';
 import { type Heatmap, fetchHeatmap } from '../heatmap/client.ts';
-import { type ColourMode, type History, type Place, type Trail, FAIR, GOOD, POOR, SAC, UNKNOWN, UNRATED, confidenceColour, freshnessColour, sacInfo, sacName, trailNotes } from '../trails/trails.ts';
+import { type ColourMode, type History, type Place, type Trail, FAIR, GOOD, POOR, SAC, TRACK, UNKNOWN, UNRATED, confidenceColour, freshnessColour, gradeOf, levelOf, lookOf, sacInfo, trailNotes } from '../trails/trails.ts';
 import { haversineM, trackLengthM } from '../walks/types.ts';
+import { confidenceIn } from '../trails/confidence.ts';
 import { checkForm } from './check.ts';
+import { trailConfidence } from './confidence.ts';
+import { guideLink } from './guide.ts';
 import { $, h, km, niceDate } from './dom.ts';
 
 const MIN_ZOOM = 12;
+const WIDE_FROM = 9;
 const START: [string, number, number][] = [
   ['Picos de Europa', -4.83, 43.19], ['Zermatt', 7.72, 46.0], ['Dolomites', 12.3, 46.61], ['Lake District', -3.2, 54.46],
   ['Yosemite', -119.55, 37.74], ['Torres del Paine', -72.98, -50.95], ['Annapurna', 83.82, 28.53], ['Tongariro', 175.64, -39.14],
 ];
+const ROUTE = '#2370c8';
 const popColour = (n: number) => (n >= 25 ? '#8f0052' : n >= 10 ? '#d6257f' : n > 0 ? '#ef7fb5' : UNKNOWN);
 
-export function setupExplore(map: AppMap, store: TrailStore, opts: { canSelect: () => boolean; onSelect: () => void }) {
+export function setupExplore(map: AppMap, store: TrailStore, opts: { active: () => boolean; canSelect: () => boolean; onSelect: () => void }) {
   const root = $('tab-explore');
   let mode: ColourMode = 'sac';
   const hidden = new Set<string>();
   let heat: Heatmap | null = null;
   let state: 'far' | 'loading' | 'ready' | 'error' = 'far';
+  const wide = new Map<CellKey, WideTrail[]>();
+  const isWide = () => map.getZoom() < MIN_ZOOM;
   let selected: { trail: Trail; history: History | null; form: HTMLElement; failed?: boolean } | { place: Place } | null = null;
   let view = 0;
   let editsFailed = false;
+  /** Signed routes per map square. They name otherwise unnamed trails, and fill "Popular" until there are enough shared walks. */
+  const routes = new Map<CellKey, NearLines>();
+  const routeOf = (t: Trail): string | null => {
+    const mid = t.coords[Math.floor(t.coords.length / 2)];
+    return routes.get(cellOf(mid[0], mid[1]))?.find(mid, 15) ?? null;
+  };
+  async function loadRoutes() {
+    const missing = viewCells().filter((k) => !routes.has(k));
+    if (!missing.length || missing.length > 30) return;
+    await Promise.all([0, 1, 2].map(async (lane) => {
+      for (let i = lane; i < missing.length; i += 3) {
+        const near = new NearLines();
+        for (const r of await fetchRoutes(missing[i])) for (const l of r.lines) near.add(l, r.name);
+        routes.set(missing[i], near);
+      }
+    })).catch(() => {});
+    draw();
+    render();
+  }
+
+  const titleOf = (t: Trail) => { const r = t.name ? null : routeOf(t); return t.name || (r ? `Route ${r}` : t.track ? 'Unnamed track' : 'Unnamed trail'); };
 
   const viewCells = (): CellKey[] => { const b = map.getBounds(); 
     const c = map.getCenter();
@@ -37,7 +68,7 @@ export function setupExplore(map: AppMap, store: TrailStore, opts: { canSelect: 
   function draw() {
     setData(map, 'trails', store.trails().map((t) => ({
       type: 'Feature',
-      properties: { id: t.id, level: t.sac || '0', sac: sacInfo(t.sac).colour, confidence: confidenceColour(t.version), freshness: freshnessColour(t.edited), popularity: popColour(heat?.trails[t.id] ?? 0) },
+      properties: { id: t.id, level: levelOf(t), sac: lookOf(t).colour, confidence: confidenceColour(t.version), freshness: freshnessColour(t.edited), popularity: heat?.trails[t.id] ? popColour(heat.trails[t.id]) : routeOf(t) !== null ? ROUTE : UNKNOWN },
       geometry: { type: 'LineString', coordinates: t.coords },
     })));
     setData(map, 'places', store.places().map((p) => ({
@@ -47,28 +78,56 @@ export function setupExplore(map: AppMap, store: TrailStore, opts: { canSelect: 
     })));
   }
 
+  function drawWide() {
+    const all = new Map([...wide.values()].flat().map((t) => [t.id, t]));
+    setData(map, 'wide', [...all.values()].map((t) => ({ type: 'Feature', properties: { id: t.id, level: t.sac || '0', sac: sacInfo(t.sac).colour }, geometry: { type: 'LineString', coordinates: t.coords } })));
+  }
+
+  async function refreshWide(mine: number) {
+    const b = map.getBounds(), c = map.getCenter();
+    const far = (k: CellKey) => { const [w, s, e, n] = wideBbox(k); return Math.hypot((w + e) / 2 - c.lng, (s + n) / 2 - c.lat); };
+    const missing = wideCells([b.getWest(), b.getSouth(), b.getEast(), b.getNorth()]).filter((k) => !wide.has(k)).sort((p, q) => far(p) - far(q));
+    state = missing.length ? 'loading' : 'ready';
+    render();
+    try {
+      await Promise.all([0, 1].map(async () => {
+        for (let k = missing.shift(); k !== undefined && mine === view; k = missing.shift()) {
+          wide.set(k, await fetchWide(k));
+          if (wide.size > 24) wide.delete(wide.keys().next().value!);
+          drawWide();
+          if (mine === view) render();
+        }
+      }));
+      if (mine === view) state = 'ready';
+    } catch { if (mine === view) state = 'error'; }
+    if (mine === view) render();
+  }
+
   function restyle() {
-    const levels = [...hidden].map((l) => l || '0');
+    const levels = [...hidden];
     for (const id of TRAIL_LAYERS) map.setPaintProperty(id, 'line-color', ['get', mode]);
     map.setFilter('trails', ['all', ['!=', ['get', 'level'], '0'], ['!', ['in', ['get', 'level'], ['literal', levels]]]]);
     map.setFilter('trails-unrated', ['all', ['==', ['get', 'level'], '0'], ['!', ['in', ['get', 'level'], ['literal', levels]]]]);
-    for (const id of ['trails-casing', 'trails-hit']) map.setFilter(id, ['!', ['in', ['get', 'level'], ['literal', levels]]]);
+    for (const id of ['wide', 'wide-unrated']) map.setFilter(id, ['all', [id === 'wide' ? '!=' : '==', ['get', 'level'], '0'], ['!', ['in', ['get', 'level'], ['literal', levels]]]]);
+    for (const id of ['trails-casing', 'trails-hit', 'wide-casing', 'wide-hit']) map.setFilter(id, ['!', ['in', ['get', 'level'], ['literal', levels]]]);
   }
 
   async function refresh() {
+    if (!opts.active()) return;
     const mine = ++view;
-    if (map.getZoom() < MIN_ZOOM) { state = 'far'; render(); return; }
+    if (map.getZoom() < WIDE_FROM) { state = 'far'; render(); return; }
+    if (isWide()) return refreshWide(mine);
     const cells = viewCells();
     state = store.has(cells) ? 'ready' : 'loading';
     render();
-    if (state === 'ready') return void loadEdits();
+    if (state === 'ready') { void loadEdits(); void loadRoutes(); return; }
     try {
       await store.load(cells, { wanted: () => mine === view, onProgress: () => { draw(); if (mine === view) render(); } });
       if (mine === view) state = 'ready';
     } catch {
       if (mine === view) state = 'error';
     }
-    if (mine === view) { render(); void loadEdits(); }
+    if (mine === view) { render(); void loadEdits(); void loadRoutes(); }
   }
 
   /** Edit dates come from a different server, so they're fetched only when a view needs them. */
@@ -99,13 +158,18 @@ export function setupExplore(map: AppMap, store: TrailStore, opts: { canSelect: 
   function trailView(t: Trail, hist: History | null, form: HTMLElement, failed?: boolean) {
     const people = heat?.trails[t.id];
     const last = hist?.entries.at(-1);
+    const route = routeOf(t);
+    const sure = hist && confidenceIn(hist);
     const what = (e: History['entries'][number]) => ({ rated: `Rated T${e.sac}`, rerated: `Changed to T${e.sac}`, unrated: 'Rating removed', other: 'Other edit' })[e.change];
     return [
       back(),
-      h('h1', {}, t.name || 'Unnamed trail'),
-      h('span', { class: 'grade', c: sacInfo(t.sac).colour }, sacName(t.sac)),
+      h('h1', {}, titleOf(t)),
+      h('div', { class: 'graderow' }, h('span', { class: 'grade', c: lookOf(t).colour }, gradeOf(t)), t.track ? null : guideLink('What’s this?')),
+      t.sac || t.track ? h('p', { class: 'soft', style: 'margin-top:8px' }, `${lookOf(t).desc}.`) : null,
+      sure ? trailConfidence(sure, hist.entries.at(-1)!.sac) : null,
       h('ul', { class: 'notes' },
         people ? h('li', { class: 'ok' }, `Walked by ${people} independent people.`) : null,
+        route !== null ? h('li', { class: 'ok' }, route ? `On a marked route: ${route}.` : 'On a marked route.') : null,
         trailNotes(t, hist).map((n) => h('li', { class: n.good ? 'ok' : '' }, n.text))),
       h('dl', { class: 'facts' },
         h('dt', {}, 'Length'), h('dd', {}, km(trackLengthM(t.coords))),
@@ -136,17 +200,17 @@ export function setupExplore(map: AppMap, store: TrailStore, opts: { canSelect: 
     ];
   }
 
-  function legend(trails: Trail[]) {
-    if (mode === 'sac') {
-      return [...Object.entries(SAC), ['', UNRATED] as const].filter(([level]) => hidden.has(level) || trails.some((t) => t.sac === level)).map(([level, info]) => h('li', {},
+  function legend(levels: string[]) {
+    if (mode === 'sac' || isWide()) {
+      return [...Object.entries(SAC), ['0', UNRATED] as const, ['track', TRACK] as const].filter(([level]) => hidden.has(level) || levels.includes(level)).map(([level, info]) => h('li', {},
         h('button', { 'aria-pressed': String(!hidden.has(level)), title: 'Show or hide on the map', onclick: () => { hidden.has(level) ? hidden.delete(level) : hidden.add(level); restyle(); render(); } },
-          h('i', { c: info.colour, class: level ? '' : 'dash' }), h('span', {}, h('b', {}, level ? `T${level} ${info.label}` : info.label), h('small', {}, info.desc)),
-          h('span', { class: 'n' }, trails.filter((t) => t.sac === level).length))));
+          h('i', { c: info.colour, class: level === '0' ? 'dash' : '' }), h('span', {}, h('b', {}, SAC[level] ? `T${level} ${info.label}` : info.label), h('small', {}, info.desc)),
+          h('span', { class: 'n' }, levels.filter((l) => l === level).length))));
     }
     const k = heat?.minPeople ?? 5;
     const rows: [string, string, string][] = mode === 'confidence' ? [[GOOD, 'Well checked', 'Edited 4 or more times'], [FAIR, 'Checked', 'Edited 2 or 3 times'], [POOR, 'Unchecked', 'Mapped once, never revisited']]
       : mode === 'freshness' ? [[GOOD, 'Fresh', 'Edited in the last 2 years'], [FAIR, 'Ageing', '2 to 5 years ago'], [POOR, 'Stale', 'More than 5 years ago']]
-        : [[popColour(25), 'Very popular', '25 or more people'], [popColour(10), 'Popular', '10 or more people'], [popColour(1), 'Walked', `At least ${k} people`], [UNKNOWN, 'Not enough walkers yet', 'Says nothing about safety']];
+        : [[popColour(25), 'Very popular', '25 or more people'], [popColour(10), 'Popular', '10 or more people'], [popColour(1), 'Walked', `At least ${k} people`], [ROUTE, 'On a marked route', 'Official or signed walking route'], [UNKNOWN, 'No data yet', 'Says nothing about safety']].slice(heat ? 0 : 3) as [string, string, string][];
     return rows.map(([c, a, b]) => h('li', {}, h('div', {}, h('i', { c }), h('span', {}, h('b', {}, a), h('small', {}, b)))));
   }
 
@@ -168,7 +232,7 @@ export function setupExplore(map: AppMap, store: TrailStore, opts: { canSelect: 
   function shortList(trails: Trail[]) {
     if (!trails.length || trails.length > 12) return null;
     return [h('h2', {}, 'Trails in view'), h('ul', { class: 'list' }, trails.map((t) => h('li', { onmouseenter: () => highlight(t.id), onmouseleave: () => highlight('') },
-      h('button', { onclick: () => { fit(map, t.coords, 15.5); void openTrail(t); } }, h('b', {}, t.name || 'Unnamed trail'), h('small', {}, `${km(trackLengthM(t.coords))}, ${sacName(t.sac).toLowerCase().replace(/^t(\d)/, 'T$1')}`)))))];
+      h('button', { onclick: () => { fit(map, t.coords, 15.5); void openTrail(t); } }, h('b', {}, titleOf(t)), h('small', {}, `${km(trackLengthM(t.coords))}, ${gradeOf(t).toLowerCase().replace(/^t(\d)/, 'T$1')}`)))))];
   }
 
   function overview() {
@@ -179,6 +243,17 @@ export function setupExplore(map: AppMap, store: TrailStore, opts: { canSelect: 
         h('div', { class: 'chips' }, START.map(([name, lon, lat]) => h('button', { onclick: () => goTo(lon, lat, 12.6) }, name))),
       ];
     }
+    if (isWide()) {
+      const b = map.getBounds(), box: Bbox = [b.getWest(), b.getSouth(), b.getEast(), b.getNorth()];
+      const seen = new Map([...wide.values()].flat().filter((t) => intersects(bboxOf(t.coords), box)).map((t) => [t.id, t.sac || '0']));
+      return [
+        h('div', { class: 'status', role: 'status' }, state === 'loading' ? [h('span', { class: 'spin' }), 'Loading the longer trails…']
+          : state === 'error' ? [h('span', { class: 'err' }, 'The free trail servers are busy.'), h('button', { class: 'btn small', onclick: () => void refresh() }, 'Try again')]
+            : h('span', {}, seen.size ? 'Showing the longer trails. Tap one, or zoom in, to see them all.' : 'No long trails mapped here. Try moving the map.')),
+        h('ul', { class: 'legend' }, legend([...seen.values()])),
+        seen.size ? h('p', { class: 'note' }, guideLink('What do T1 to T6 mean?')) : null,
+      ];
+    }
     const trails = inView();
     const modes: [ColourMode, string][] = [['sac', 'Difficulty'], ['confidence', 'Checked'], ['freshness', 'Freshness'], ['popularity', 'Popular']];
     return [
@@ -186,11 +261,12 @@ export function setupExplore(map: AppMap, store: TrailStore, opts: { canSelect: 
         state === 'loading' ? [h('span', { class: 'spin' }), h('span', {}, trails.length ? `${trails.length} trail sections, loading more…` : 'Loading trails…')]
           : state === 'error' ? [h('span', { class: 'err' }, 'The free trail servers are busy.'), h('button', { class: 'btn small', onclick: () => void refresh() }, 'Try again')]
             : h('span', {}, trails.length ? [h('b', {}, `${trails.length} trail ${trails.length === 1 ? 'section' : 'sections'}`), ' in view. Tap one for details.'] : noTrails())),
-      h('div', { class: 'seg' }, modes.map(([m, label]) => h('button', { 'aria-pressed': String(m === mode), onclick: () => { mode = m; restyle(); render(); void loadEdits(); } }, label))),
-      h('ul', { class: 'legend' }, legend(trails)),
+      h('div', { class: 'seg' }, modes.map(([m, label]) => h('button', { 'aria-pressed': String(m === mode), onclick: () => { mode = m; restyle(); render(); void loadEdits(); void loadRoutes(); } }, label))),
+      h('ul', { class: 'legend' }, legend(trails.map(levelOf))),
+      mode === 'sac' ? h('p', { class: 'note' }, guideLink('What do T1 to T6 mean?')) : null,
       mode === 'popularity' ? h('p', { class: 'soft', style: 'margin-top:10px' }, heat
         ? `A trail counts once ${heat.minPeople} independent people have walked it. Groups count once, and this week’s walks appear next week.`
-        : 'The popularity map isn’t switched on yet.') : null,
+        : 'Marked routes are often the busiest, but this isn’t a count of walkers. Real counts appear once people share their walks.') : null,
       editsFailed && (mode === 'confidence' || mode === 'freshness') ? h('p', { class: 'note err' }, 'OpenStreetMap didn’t send the edit dates. Grey trails are unknown.') : null,
       shortList(trails),
       mode !== 'sac' ? h('p', { class: 'soft', style: 'margin-top:10px' }, 'Dashed trails have no difficulty rating.') : null,
@@ -205,7 +281,7 @@ export function setupExplore(map: AppMap, store: TrailStore, opts: { canSelect: 
   /** Flies to a place and starts loading its trails right away, so they're ready on arrival. */
   function goTo(lon: number, lat: number, zoom: number) {
     const perPx = 360 / (512 * 2 ** zoom), w = (window.innerWidth / 2) * perPx, hgt = (window.innerHeight / 2) * perPx * Math.cos((lat * Math.PI) / 180);
-    void store.load([cellOf(lon, lat), ...cellsFor([lon - w, lat - hgt, lon + w, lat + hgt])]).then(draw, () => {});
+    if (opts.active()) void store.load([cellOf(lon, lat), ...cellsFor([lon - w, lat - hgt, lon + w, lat + hgt])]).then(draw, () => {});
     fly(map, lon, lat, zoom);
   }
 
@@ -233,11 +309,16 @@ export function setupExplore(map: AppMap, store: TrailStore, opts: { canSelect: 
     if (!opts.canSelect()) return;
     const place = placeAt(e.point);
     if (place) return select({ place });
-    const hit = map.queryRenderedFeatures(e.point, { layers: ['trails-hit'] })[0];
+    if (isWide()) {
+      if (map.queryRenderedFeatures(e.point, { layers: ['wide-hit'] })[0]) goTo(e.lngLat.lng, e.lngLat.lat, 13.2);
+      return;
+    }
+    // The line under the finger wins over a neighbour that's merely close.
+    const hit = map.queryRenderedFeatures(e.point, { layers: TRAIL_LAYERS })[0] ?? map.queryRenderedFeatures(e.point, { layers: ['trails-hit'] })[0];
     const t = hit && store.trail(hit.properties.id as string);
     if (t) void openTrail(t);
   });
-  for (const id of ['trails-hit', 'places']) {
+  for (const id of ['trails-hit', 'wide-hit', 'places']) {
     map.on('mouseenter', id, () => { if (opts.canSelect()) map.getCanvas().style.cursor = 'pointer'; });
     map.on('mouseleave', id, () => { if (opts.canSelect()) map.getCanvas().style.cursor = ''; });
   }
@@ -248,5 +329,5 @@ export function setupExplore(map: AppMap, store: TrailStore, opts: { canSelect: 
   restyle();
   void refresh();
   void loadHeat();
-  return { loadHeat, openTrail, placeAt, goTo };
+  return { loadHeat, openTrail, placeAt, goTo, refresh };
 }

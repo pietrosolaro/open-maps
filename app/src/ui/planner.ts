@@ -5,6 +5,10 @@ import { deleteRoute, saveRoute, savedRoutes } from '../route/saved.ts';
 import { toGpx } from '../export/gpx.ts';
 import { type Place, SAC, UNRATED, sacInfo, sacName } from '../trails/trails.ts';
 import { type Coord, haversineM } from '../walks/types.ts';
+import { histories } from '../osm/history.ts';
+import { type RouteConfidence, routeConfidence } from '../trails/confidence.ts';
+import { routeConfidenceBlock } from './confidence.ts';
+import { guideLink } from './guide.ts';
 import { $, download, h, hours, km } from './dom.ts';
 
 const LIMIT_KEY = 'opentrails.limit';
@@ -27,6 +31,19 @@ export function setupPlanner(map: AppMap, opts: { active: () => boolean; placeAt
   let error = '';
   let name = '';
   let run = 0;
+  const sure = new WeakMap<Route, RouteConfidence>();
+  const trailParts = (r: Route) => (r.stretches ?? []).filter((s) => s.trail);
+
+  /** Reads the edit history of every trail on the route, once it's on screen. */
+  async function check(r: Route | undefined) {
+    if (!r || sure.has(r)) return;
+    const parts = trailParts(r);
+    if (!parts.length) return;
+    const found = await histories(parts.filter((s) => s.sac).map((s) => s.wayId), () => routes[active] === r);
+    if (routes[active] !== r) return;
+    sure.set(r, routeConfidence(parts.map((s) => ({ metres: s.metres, rated: s.sac !== '', history: found.get(s.wayId) ?? null }))));
+    render();
+  }
   /** Names of points that sit on a hut or peak, by position. */
   let names: Record<string, string> = {};
   const nameOf = (p: Point) => names[p.join()];
@@ -80,6 +97,7 @@ export function setupPlanner(map: AppMap, opts: { active: () => boolean; placeAt
     drawRoute();
     if (zoom && routes[0]) fit(map, routes[0].coords);
     render();
+    void check(routes[0]);
   }
 
   function profile(r: Route) {
@@ -116,13 +134,14 @@ export function setupPlanner(map: AppMap, opts: { active: () => boolean; placeAt
 
   /** What matters most, shown first: how far, how long, and anything to worry about. */
   function headline(r: Route) {
-    const s = summarise(r);
+    const s = summarise(r), c = sure.get(r);
     const warn = (t: string) => h('div', { class: 'warnbox' }, t);
     const trusts = routes.map((x) => summarise(x)?.trusted ?? -1);
     const most = Math.max(...trusts);
     return [
       h('div', { class: 'sign' }, h('b', {}, `${km(r.metres)}, ${hours(r.minutes)}`), h('span', {}, `${r.up} m up, ${r.down} m down`)),
-      routes.length > 1 ? h('div', { class: 'seg alts' }, routes.map((x, i) => h('button', { 'aria-pressed': String(i === active), onclick: () => { active = i; drawRoute(); render(); } },
+      c?.level ? h('p', { style: 'margin-top:10px' }, h('b', {}, `${c.level} confidence, ${c.score}/10`), c.fewest ? `. The least-checked part has ${c.fewest.people === 1 ? 'one mapper' : `${c.fewest.people} mappers`} behind its rating.` : '.') : null,
+      routes.length > 1 ? h('div', { class: 'seg alts' }, routes.map((x, i) => h('button', { 'aria-pressed': String(i === active), onclick: () => { active = i; drawRoute(); render(); void check(routes[i]); } },
         `${km(x.metres)}`, h('small', {}, trusts[i] === most && trusts.filter((t) => t === most).length === 1 ? 'Best checked' : `${x.up} m up`)))) : null,
       r.missed.map((m) => warn(`Point ${m.index + 1} is ${km(m.metres)} from the nearest part of this route. There may be no mapped path to it, or only trails harder than T${maxSac}.`)),
       s && s.hardest > String(maxSac) ? warn(`Part of this route was recently re-rated T${s.hardest}, above your limit.`) : null,
@@ -136,16 +155,14 @@ export function setupPlanner(map: AppMap, opts: { active: () => boolean; placeAt
     const title = name || `Route ${km(r.metres)}`;
     const order = ['road', '1', '2', '3', '4', '5', '6', ''];
     return [
+      trailParts(r).length ? [h('h2', {}, 'How sure is this?'), sure.has(r) ? routeConfidenceBlock(sure.get(r)!, (at) => fit(map, at.flatMap((i) => { const p = trailParts(r)[i]; return r.coords.slice(p.from, p.to + 1); }), 16))
+        : h('div', { class: 'status' }, h('span', { class: 'spin' }), 'Reading the edit history of each trail…')] : null,
       h('h2', {}, 'Height'), profile(r),
       s ? [
         h('h2', {}, 'Difficulty'),
         h('ul', { class: 'bars' }, order.filter((k) => s.bySac[k]).map((k) => h('li', {},
           h('span', {}, k === 'road' ? 'Roads and easy tracks' : k ? `T${k} ${SAC[k].label}` : UNRATED.label), h('span', { class: 'soft' }, km(s.bySac[k])),
           h('div', {}, h('div', { c: k === 'road' ? ROAD : sacInfo(k).colour, style: `width:${(s.bySac[k] / r.metres) * 100}%` }))))),
-        s.trusted !== null ? [
-          h('h2', {}, 'How far to trust the map'),
-          h('p', {}, h('b', {}, `${Math.round(s.trusted * 100)}%`), ' of this route was updated in the last 5 years and edited more than once.'),
-        ] : null,
       ] : null,
       h('h2', {}, 'Take it with you'),
       h('div', { class: 'row' },
@@ -174,7 +191,7 @@ export function setupPlanner(map: AppMap, opts: { active: () => boolean; placeAt
         c: i.colour, class: Number(k) <= maxSac ? 'in' : '', 'aria-pressed': String(Number(k) === maxSac), 'aria-label': sacName(k),
         onclick: () => { maxSac = Number(k); localStorage.setItem(LIMIT_KEY, k); void plan(); },
       }, 'T' + k))),
-      h('p', { class: 'soft', style: 'margin-top:8px' }, `${sacName(String(maxSac))}: ${SAC[maxSac].desc.toLowerCase()}`),
+      h('p', { class: 'soft', style: 'margin-top:8px' }, `${sacName(String(maxSac))}: ${SAC[maxSac].desc.toLowerCase()}. `, guideLink('What do T1 to T6 mean?')),
       h('h2', {}, 'Your points'),
       points.length ? h('ul', { class: 'stops' }, points.map((p, i) => h('li', {},
         h('span', { class: 'pin' + (i ? '' : ' first') }, i + 1),

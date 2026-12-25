@@ -21,12 +21,14 @@
     <aside id="panel">
       <button id="grip" aria-label="Show or hide the panel"><span></span></button>
       <nav class="seg" id="tabs" aria-label="Sections">
-        <button data-tab="explore" aria-pressed="true">Explore</button>
-        <button data-tab="plan" aria-pressed="false">Plan a route</button>
+        <button data-tab="explore" aria-pressed="true">Hike</button>
+        <button data-tab="run" aria-pressed="false">Run</button>
+        <button data-tab="plan" aria-pressed="false">Plan</button>
         <button data-tab="walks" aria-pressed="false">My walks</button>
       </nav>
       <div id="scroll">
         <section id="tab-explore"></section>
+        <section id="tab-run" hidden></section>
         <section id="tab-plan" hidden></section>
         <section id="tab-walks" hidden></section>
       </div>

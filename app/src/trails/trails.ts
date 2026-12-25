@@ -7,6 +7,8 @@ export interface Trail {
   name: string;
   /** SAC level '1'–'6', or '' when nobody has rated it. */
   sac: string;
+  /** A forest or farm track with no difficulty rating. They link trails together. */
+  track: boolean;
   surface: string;
   visibility: string;
   access: string;
@@ -39,6 +41,7 @@ export const SAC: Record<string, { colour: string; label: string; desc: string }
   '6': { colour: '#1d2fb0', label: 'Difficult alpine hiking', desc: 'Expert terrain, often unmarked' },
 };
 export const UNRATED = { colour: '#3f4b45', label: 'Not rated', desc: 'Difficulty unknown, could be anything' };
+export const TRACK = { colour: '#94714a', label: 'Forest or farm track', desc: 'Wide, but may be rough or have vehicles' };
 export const GOOD = '#1f9d55', FAIR = '#d99a00', POOR = '#d3212c', UNKNOWN = '#a3ada7';
 
 const LEVELS: Record<string, string> = {
@@ -51,6 +54,11 @@ export const sacLevel = (tag: string | undefined): string =>
 
 export const sacInfo = (level: string) => SAC[level] ?? UNRATED;
 export const sacName = (level: string) => (SAC[level] ? `T${level} ${SAC[level].label}` : UNRATED.label);
+
+/** The same for a whole trail, since tracks aren't expected to have a rating. */
+export const levelOf = (t: { sac: string; track: boolean }) => t.sac || (t.track ? 'track' : '0');
+export const lookOf = (t: { sac: string; track: boolean }) => (t.track && !t.sac ? TRACK : sacInfo(t.sac));
+export const gradeOf = (t: { sac: string; track: boolean }) => (t.track && !t.sac ? TRACK.label : sacName(t.sac));
 
 export type ColourMode = 'sac' | 'confidence' | 'freshness' | 'popularity';
 
@@ -67,7 +75,7 @@ export function freshnessColour(edited: string, now = new Date()) {
 /** Plain-language reasons to trust or doubt a trail. History adds detail once it's loaded. */
 export function trailNotes(t: Trail, h: History | null, now = new Date()): { good: boolean; text: string }[] {
   const out: { good: boolean; text: string }[] = [];
-  if (!t.sac) out.push({ good: false, text: 'Nobody has rated its difficulty. Don’t assume it’s easy.' });
+  if (!t.sac && !t.track) out.push({ good: false, text: 'Nobody has rated its difficulty. Don’t assume it’s easy.' });
   if (/^(no|private)$/.test(t.access)) out.push({ good: false, text: 'Marked as closed or private.' });
   if (/^(bad|horrible|no)$/.test(t.visibility)) out.push({ good: false, text: 'The path is hard to see on the ground.' });
   if (h && h.rerated > 0) out.push({ good: false, text: `Mappers changed the difficulty ${h.rerated === 1 ? 'once' : h.rerated + ' times'}.` });

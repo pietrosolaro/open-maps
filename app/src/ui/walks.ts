@@ -136,7 +136,7 @@ export async function setupWalks(map: AppMap, store: TrailStore, opts: { show: (
       await store.load(cells);
       await store.loadEdits(cells).catch(() => {});
       const near = store.trails(cells), ids = new Set(matchTrails(w.coords, near));
-      mine.trails = near.filter((t) => ids.has(t.id)).sort((a, b) => Number(!!a.sac) - Number(!!b.sac) || (a.edited || '9').localeCompare(b.edited || '9')).slice(0, 3);
+      mine.trails = near.filter((t) => ids.has(t.id) && !t.track).sort((a, b) => Number(!!a.sac) - Number(!!b.sac) || (a.edited || '9').localeCompare(b.edited || '9')).slice(0, 3);
     } catch { mine.failed = true; }
     if (toCheck === mine) render();
   }

@@ -3,7 +3,7 @@ import { cellBbox, cellOf, cellsAlong, cellsFor } from '../src/osm/cells.ts';
 import { toHistory } from '../src/osm/history.ts';
 import { type CellData, buildSql, fetchCells, parseElements } from '../src/osm/fetch.ts';
 import { TrailStore } from '../src/osm/store.ts';
-import { type Trail, sacLevel, trailNotes } from '../src/trails/trails.ts';
+import { type Trail, gradeOf, levelOf, sacLevel, trailNotes } from '../src/trails/trails.ts';
 
 const way = (id: number, tags: Record<string, string>, geometry = [{ lat: 46, lon: 8 }, { lat: 46.001, lon: 8.001 }]) =>
   ({ type: 'way' as const, id, version: 3, timestamp: '2025-01-29T12:27:24Z', user: 'ann', tags, geometry });
@@ -88,7 +88,7 @@ describe('TrailStore', () => {
 });
 
 describe('trust notes', () => {
-  const trail: Trail = { id: 'w1', osmId: 1, name: '', sac: '', surface: '', visibility: '', access: '', version: 1, edited: '2010-01-01', editor: '', coords: [] };
+  const trail: Trail = { id: 'w1', osmId: 1, name: '', sac: '', track: false, surface: '', visibility: '', access: '', version: 1, edited: '2010-01-01', editor: '', coords: [] };
   const now = new Date('2026-07-01');
   it('never lets an unrated, stale, one-person trail look fine', () => {
     const notes = trailNotes(trail, null, now);
@@ -101,4 +101,24 @@ describe('trust notes', () => {
     expect(h.entries.map((e) => e.change)).toEqual(['other', 'rated', 'rerated', 'unrated']);
     expect(h).toMatchObject({ people: 3, rerated: 1 });
   });
+});
+
+describe('tracks', () => {
+  const way = (tags: Record<string, string>) => parseElements([{ type: 'way', id: 1, tags, geometry: [{ lat: 1, lon: 1 }, { lat: 2, lon: 2 }] }]).trails[0];
+  it('marks unrated tracks, and doesn’t warn that they lack a rating', () => {
+    const t = way({ highway: 'track' });
+    expect([levelOf(t), gradeOf(t)]).toEqual(['track', 'Forest or farm track']);
+    expect(trailNotes(t, null)).toEqual([]);
+  });
+  it('treats a rated track as a trail', () => {
+    expect(levelOf(way({ highway: 'track', sac_scale: 'mountain_hiking' }))).toBe('2');
+    expect(levelOf(way({ highway: 'path' }))).toBe('0');
+  });
+});
+
+it('covers a box with bigger cells when zoomed out', () => {
+  const [k, ...rest] = cellsFor([13.8, 37.85, 13.9, 37.9], 9);
+  expect(rest).toEqual([]);
+  const [w, s, e, n] = cellBbox(k, 9);
+  expect(w <= 13.8 && e >= 13.9 && s <= 37.85 && n >= 37.9).toBe(true);
 });

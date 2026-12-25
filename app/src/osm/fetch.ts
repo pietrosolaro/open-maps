@@ -8,13 +8,20 @@ const SERVERS = ['https://overpass-api.de/api/interpreter', 'https://overpass.pr
 
 export interface CellData { trails: Trail[]; places: Place[] }
 
-/** Paths plus anything with a hiking difficulty, in SQL. Cells are numbers we computed, not user text. */
+/** Paths, the tracks that link them, and anything with a hiking difficulty, in SQL. Cells are numbers we computed, not user text. */
 export function buildSql(cells: CellKey[]): string {
   const box = cells.map((c) => `geom && ST_MakeEnvelope(${cellBbox(c).map((v) => v.toFixed(5)).join(',')},4326)`).join(' OR ');
   return `SELECT osm_type, osm_id, tags, geom FROM postpass_line WHERE osm_type='W' AND (${box})
-    AND (tags->>'highway' IN ('path','bridleway') OR (tags ? 'highway' AND tags ? 'sac_scale') OR (tags->>'highway'='footway' AND tags ? 'trail_visibility'))
+    AND (tags->>'highway' IN ('path','bridleway','track') OR (tags ? 'highway' AND tags ? 'sac_scale') OR (tags->>'highway'='footway' AND tags ? 'trail_visibility'))
     UNION ALL SELECT osm_type, osm_id, tags, ST_Centroid(geom) AS geom FROM postpass_pointpolygon WHERE (${box})
     AND ((tags->>'natural'='peak' AND tags ? 'name') OR tags->>'tourism' IN ('alpine_hut','wilderness_hut'))`;
+}
+
+/** Runs a read-only query on Geofabrik's public database. */
+export async function postpass(sql: string, doFetch: typeof fetch = fetch): Promise<{ geometry: GeoJSON.Geometry | null; properties: Record<string, unknown> }[]> {
+  const res = await doFetch(POSTPASS, { method: 'POST', body: new URLSearchParams({ data: sql }), signal: AbortSignal.timeout(20_000) });
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  return ((await res.json()) as { features: never[] | null }).features ?? [];
 }
 
 interface PostpassFeature {
@@ -39,7 +46,7 @@ export function buildQuery(cells: CellKey[]): string {
     return f(`(${[s, w, n, e].map((v) => v.toFixed(5)).join(',')})`);
   }).join('');
   return `[out:json][timeout:40];(${each((b) =>
-    `way["highway"]["sac_scale"]${b};way["highway"~"^(path|bridleway)$"]${b};way["highway"="footway"]["trail_visibility"]${b};`)});out meta geom;(${each((b) =>
+    `way["highway"]["sac_scale"]${b};way["highway"~"^(path|bridleway|track)$"]${b};way["highway"="footway"]["trail_visibility"]${b};`)});out meta geom;(${each((b) =>
     `node["natural"="peak"]["name"]${b};nwr["tourism"~"^(alpine_hut|wilderness_hut)$"]${b};`)});out center;`;
 }
 
@@ -57,7 +64,7 @@ export function parseElements(elements: OsmElement[]): CellData {
       const coords = el.geometry.filter((g) => g !== null).map((g): [number, number] => [g.lon, g.lat]);
       if (coords.length < 2) continue;
       trails.set('w' + el.id, {
-        id: 'w' + el.id, osmId: el.id, name: t.name ?? t.ref ?? '', sac: sacLevel(t.sac_scale), surface: t.surface ?? '',
+        id: 'w' + el.id, osmId: el.id, name: t.name ?? t.ref ?? '', sac: sacLevel(t.sac_scale), track: t.highway === 'track' && !sacLevel(t.sac_scale), surface: t.surface ?? '',
         visibility: t.trail_visibility ?? '', access: t.access ?? t.foot ?? '', version: el.version ?? null,
         edited: (el.timestamp ?? '').slice(0, 10), editor: el.user ?? '', coords,
       });
@@ -107,9 +114,7 @@ export async function fetchCells(cells: CellKey[], doFetch: typeof fetch = fetch
   const body = new URLSearchParams({ data: buildQuery(cells) });
   let lastError = 'no answer';
   try {
-    const res = await doFetch(POSTPASS, { method: 'POST', body: new URLSearchParams({ data: buildSql(cells) }), signal: AbortSignal.timeout(20_000) });
-    if (res.ok) return splitByCell(parseElements(fromPostpass(((await res.json()) as { features: PostpassFeature[] | null }).features ?? [])), cells);
-    lastError = `HTTP ${res.status}`;
+    return splitByCell(parseElements(fromPostpass((await postpass(buildSql(cells), doFetch)) as unknown as PostpassFeature[])), cells);
   } catch (e) { lastError = (e as Error).message; }
   for (let attempt = 0; attempt < 8; attempt++) {
     if (unreachable.size === SERVERS.length) unreachable.clear();

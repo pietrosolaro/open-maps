@@ -33,6 +33,9 @@ async function buildStyle(): Promise<StyleSpecification> {
   const line = (id: string, source: string, paint: object, extra: object = {}) =>
     ({ id, type: 'line', source, layout: { 'line-cap': 'round', 'line-join': 'round' }, paint, ...extra }) as LayerSpecification;
   const grow = (a: number, b: number): ExpressionSpecification => ['interpolate', ['linear'], ['zoom'], 11, a, 16, b];
+  /** Tracks are drawn thinner than trails. */
+  const perTrack = (track: [number, number], trail: [number, number]): ExpressionSpecification => ['interpolate', ['linear'], ['zoom'],
+    11, ['case', ['==', ['get', 'level'], 'track'], track[0], trail[0]], 16, ['case', ['==', ['get', 'level'], 'track'], track[1], trail[1]]];
   const empty = { type: 'geojson' as const, data: { type: 'FeatureCollection' as const, features: [] } };
 
   const terrain: LayerSpecification[] = [
@@ -41,16 +44,25 @@ async function buildStyle(): Promise<StyleSpecification> {
   ];
   const ours: LayerSpecification[] = [
     { id: 'satellite', type: 'raster', source: 'satellite', layout: { visibility: 'none' } },
-    line('trails-casing', 'trails', { 'line-color': '#fff', 'line-width': grow(3, 8), 'line-opacity': 0.85 }),
-    line('trail-selected', 'trails', { 'line-color': '#14201a', 'line-width': grow(7, 13) }, { filter: ['==', ['get', 'id'], ''] }),
-    line('trails', 'trails', { 'line-color': ['get', 'sac'], 'line-width': grow(1.6, 5) }),
-    { ...line('trails-unrated', 'trails', { 'line-color': ['get', 'sac'], 'line-width': grow(1.5, 5), 'line-dasharray': [2.2, 1.2] }), layout: { 'line-join': 'round' } } as LayerSpecification,
+    // Zoomed out: longer trails only. Zoomed in: everything.
+    line('wide-casing', 'wide', { 'line-color': '#fff', 'line-width': 3.2, 'line-opacity': 0.7 }, { maxzoom: 12 }),
+    line('wide', 'wide', { 'line-color': ['get', 'sac'], 'line-width': ['interpolate', ['linear'], ['zoom'], 9, 1.1, 12, 1.9] }, { maxzoom: 12, filter: ['!=', ['get', 'level'], '0'] }),
+    { ...line('wide-unrated', 'wide', { 'line-color': ['get', 'sac'], 'line-width': 1.3, 'line-dasharray': [2.2, 1.2] }, { maxzoom: 12, filter: ['==', ['get', 'level'], '0'] }), layout: { 'line-join': 'round' } } as LayerSpecification,
+    line('wide-hit', 'wide', { 'line-width': 14, 'line-opacity': 0 }, { maxzoom: 12 }),
+    line('trails-casing', 'trails', { 'line-color': '#fff', 'line-width': perTrack([2.2, 5], [3, 8]), 'line-opacity': 0.85 }, { minzoom: 12 }),
+    line('trail-selected', 'trails', { 'line-color': '#14201a', 'line-width': grow(7, 13) }, { minzoom: 12, filter: ['==', ['get', 'id'], ''] }),
+    line('trails', 'trails', { 'line-color': ['get', 'sac'], 'line-width': perTrack([1, 2.6], [1.6, 5]) }, { minzoom: 12 }),
+    { ...line('trails-unrated', 'trails', { 'line-color': ['get', 'sac'], 'line-width': grow(1.5, 5), 'line-dasharray': [2.2, 1.2] }, { minzoom: 12 }), layout: { 'line-join': 'round' } } as LayerSpecification,
+    line('run-glow', 'run', { 'line-color': ['get', 'colour'], 'line-width': ['*', ['+', 1, ['get', 'rank']], 5], 'line-blur': 7, 'line-opacity': 0.4 }, { layout: { visibility: 'none', 'line-cap': 'round', 'line-join': 'round', 'line-sort-key': ['get', 'rank'] } }),
+    line('run-selected', 'run', { 'line-color': '#14201a', 'line-width': grow(6, 12) }, { layout: { visibility: 'none', 'line-cap': 'round', 'line-join': 'round' }, filter: ['==', ['get', 'id'], ''] }),
+    line('run', 'run', { 'line-color': ['get', 'colour'], 'line-width': ['interpolate', ['linear'], ['zoom'], 12, ['+', 0.8, ['*', 0.7, ['get', 'rank']]], 16, ['+', 3, ['get', 'rank']]] }, { layout: { visibility: 'none', 'line-cap': 'round', 'line-join': 'round', 'line-sort-key': ['get', 'rank'] } }),
+    line('run-hit', 'run', { 'line-width': 16, 'line-opacity': 0 }, { layout: { visibility: 'none' } }),
     line('walks', 'walks', { 'line-color': '#2370c8', 'line-width': ['case', ['get', 'sel'], 5, 2.5], 'line-opacity': ['case', ['get', 'sel'], 1, 0.7] }),
     line('alternates', 'alternates', { 'line-color': '#55635b', 'line-width': 4, 'line-opacity': 0.55 }),
     line('route-casing', 'route', { 'line-color': '#14201a', 'line-width': grow(8, 12) }),
     line('route', 'route', { 'line-color': '#ffd400', 'line-width': grow(5, 8) }),
     // Wider invisible line so trails are easy to tap on a phone.
-    line('trails-hit', 'trails', { 'line-width': 18, 'line-opacity': 0 }),
+    line('trails-hit', 'trails', { 'line-width': 18, 'line-opacity': 0 }, { minzoom: 12 }),
   ];
   const labels: LayerSpecification[] = [
     { id: 'contour-labels', type: 'symbol', source: 'contours', 'source-layer': 'contours', filter: ['>', ['get', 'level'], 0], minzoom: 13,
@@ -72,7 +84,7 @@ async function buildStyle(): Promise<StyleSpecification> {
       dem: { type: 'raster-dem', encoding: 'terrarium', tiles: [dem.sharedDemProtocolUrl], maxzoom: 13, tileSize: 256, attribution: 'Terrain: <a href="https://github.com/tilezen/joerd/blob/master/docs/attribution.md">Mapzen</a>' },
       contours: { type: 'vector', maxzoom: 15, tiles: [dem.contourProtocolUrl({ thresholds: { 11: [200, 1000], 12: [100, 500], 14: [50, 250], 15: [20, 100] }, contourLayer: 'contours', elevationKey: 'ele', levelKey: 'level' })] },
       satellite: { type: 'raster', tiles: ['https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}'], tileSize: 256, maxzoom: 17, attribution: 'Imagery © Esri' },
-      trails: { ...empty, attribution: OSM }, places: empty, walks: empty, route: empty, alternates: empty,
+      trails: { ...empty, attribution: OSM }, places: empty, wide: empty, run: empty, walks: empty, route: empty, alternates: empty,
     },
   };
 }
@@ -129,6 +141,8 @@ export async function createMap() {
 }
 
 export type AppMap = Awaited<ReturnType<typeof createMap>>;
+export const showLayers = (map: AppMap, ids: string[], on: boolean) => ids.forEach((id) => map.setLayoutProperty(id, 'visibility', on ? 'visible' : 'none'));
+export const HIKE_LAYERS = ['wide-casing', 'wide', 'wide-unrated', 'wide-hit', 'trails-casing', 'trail-selected', 'trails', 'trails-unrated', 'trails-hit', 'places'];
 export const setData = (map: AppMap, source: string, features: GeoJSON.Feature[]) =>
   (map.getSource(source) as GeoJSONSource).setData({ type: 'FeatureCollection', features });
 

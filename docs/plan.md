@@ -33,12 +33,10 @@ built around. Komoot doesn't show it. The app should keep it at the centre.
 
 1. **Strava data and the heatmap.** Strava's API agreement only lets an app show a user
    their own Strava data, and forbids putting it into aggregate datasets or showing it to
-   other users. **Decision (Dec 2026): use Strava data for the heatmap anyway for now**,
-   moving to device makers' own APIs later. Every walk records its source (`strava_api`,
-   `strava_archive`, `file`, `apple_health`), so the walks that came through Strava's API
-   can be removed from the heatmap on their own later without re-importing anything.
-   Walks from a user's own Strava archive ZIP are the user's own files, not API data, so
-   they are the lower-risk way to get Strava history into the heatmap.
+   other users. So Strava sign-in only fills a person's own list, and the heatmap is fed by
+   files people upload: GPX/TCX/FIT, or their own Strava archive ZIP. Both the browser and the
+   server refuse to share anything that came through Strava's API, and every shared walk
+   records its source.
 2. **There is no Google Health on iOS.** Google Fit's APIs are being shut down, and
    Health Connect runs only on Android, on the device. On iOS we'd only ever reach
    Google data through files the user exports. Leave it out until there's an Android
@@ -68,7 +66,9 @@ built around. Komoot doesn't show it. The app should keep it at the centre.
 There is no open equivalent of Strava's heatmap, and we don't copy or scrape it. Until enough people
 share walks, Popular shows official marked routes from OpenStreetMap, and Run estimates good running
 paths from the map (traffic, water, greenery, signed routes, how far paths connect). Both are
-labelled as what they are, never as people counts.
+labelled as what they are, never as people counts. Checked on 21 well-known running spots: 17 were rated
+well and listed near the top before any tuning; beaches, split lakesides and promenades mapped as
+pavements were then fixed. Known miss: Bondi's coastal path.
 
 OpenStreetMap's public GPS traces are a possible third source. Coverage is very uneven (checked in
 six places: from 140 points in Bắc Ninh to over 20,000 in Hanoi, Zermatt, Sa Pa and London), and often comes
@@ -97,9 +97,9 @@ someone can fake popularity to send hikers onto a dangerous line.
 
 We can't prove two accounts are strangers. We can make faking popularity expensive and
 count groups once:
-- **One account, one device.** Sign in with Apple plus App Attest, so each account is
-  bound to a real Apple device. Accounts are capped at one vote per segment per
-  90 days.
+- **One account, one person.** On the web, contributors sign in with OpenStreetMap; the
+  server keeps only a salted hash of the account. On iOS, Sign in with Apple plus App Attest
+  can bind each account to a real device. Each account counts once per trail.
 - **People walking together count as one.** Tracks that start within ~15 minutes and
   ~500 m of each other and overlap more than 70% are clustered on the server. A
   cluster counts as one contributor. This also collapses a group of friends
@@ -110,8 +110,8 @@ count groups once:
   walking, the GPS noise must look like a real receiver, and the step count from
   CMPedometer must roughly match the distance. A track that fails is dropped
   silently.
-- **New accounts start at zero weight.** An account's weight grows with age and walk
-  count, so a fresh batch of accounts moves nothing.
+- **New accounts don't count yet.** Built: an account's walks count once the account is 30
+  days old. Later: weight that grows with walk count.
 - **Popularity never overrides difficulty.** The heatmap ranks routes only within the
   user's SAC limit and never hides the SAC or confidence warnings.
 
@@ -166,7 +166,7 @@ Start as a web app, then wrap it for iOS:
 | Phase | Scope | Status |
 |---|---|---|
 | 0. Web foundations | Worldwide trail map with difficulty, checked, freshness and popularity | done |
-| 1. Strava, 80/20 | Strava sign-in, walk import (API, archive, files), opt-in heatmap, Cloudflare deploy | done, not yet deployed |
+| 1. Strava, 80/20 | Strava sign-in, import of walks and runs (API, archive, files), opt-in heatmap from uploaded files, Cloudflare deploy | done, not yet deployed |
 | 2. Plan and export (in depth) | Routing with SAC limit, stages between huts, elevation profile, GPX/FIT export | done |
 | 3. OSM loop (in depth) | OSM login, post-walk questions, user-reviewed changesets | built, needs an OSM client ID |
 | 4. Trust-aware routing | Now: each route shows its trust score and the best-checked alternative is marked. Later: confidence, freshness and popularity inside the routing engine's costs, which needs our own Valhalla server | partly done |
@@ -181,8 +181,8 @@ from phase 5.
 
 ## What's needed from you
 
-- **Editing:** register an OSM app and share its (public) client ID.
-- **Strava and heatmap:** a Strava API app and a Cloudflare account.
+- **Editing and heatmap sign-in:** register an OSM app and share its (public) client ID.
+- **Heatmap:** a Cloudflare account. **Strava sign-in (optional):** a Strava API app.
 - **Phase 5:** an Apple Developer Program account ($99 a year) and a Mac with Xcode.
 - **A test:** after your next Garmin hike, check whether the route shows up in Apple
   Health.

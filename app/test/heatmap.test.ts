@@ -44,10 +44,18 @@ describe('trimEnds', () => {
 describe('toContribution', () => {
   it('shares trails, week and coarse start only', () => {
     const coords = line(-4.8, 43.19, 300);
-    const walk: Walk = { id: 'strava:9', source: 'strava_api', name: 'x', sport: 'hike', startTime: '2026-07-01T08:10:00Z', distanceM: 3300, coords };
+    const walk: Walk = { id: 'strava:9', source: 'strava_archive', name: 'x', sport: 'hike', startTime: '2026-07-01T08:10:00Z', distanceM: 3300, coords };
     const c = toContribution(walk, shareablePart(walk, () => 0)!, [{ id: 'A', coords: line(-4.8, 43.2, 50) }])!;
-    expect(c).toEqual({ walkKey: 'strava:9', week: '2026-W27', trailIds: ['A'], startCell: [-480, 4319], startSlot: Math.floor(Date.parse('2026-07-01T08:10:00Z') / 1_800_000) });
+    expect(c).toEqual({ kind: 'walk', source: 'strava_archive', walkKey: 'strava:9', week: '2026-W27', trailIds: ['A'], startCell: [-480, 4319], startSlot: Math.floor(Date.parse('2026-07-01T08:10:00Z') / 1_800_000) });
     expect(JSON.stringify(c)).not.toMatch(/43\.19\d/);
+    expect(toContribution({ ...walk, sport: 'trailrun' }, coords, [{ id: 'A', coords: line(-4.8, 43.2, 50) }])!.kind).toBe('run');
+  });
+
+  it('never shares what came through Strava’s API, or a bike ride', () => {
+    const walk: Walk = { id: 'strava:9', source: 'file', name: 'x', sport: 'unknown', startTime: '2026-07-01T08:10:00Z', distanceM: 3300, coords: line(-4.8, 43.19, 300) };
+    expect(shareablePart(walk)).not.toBeNull();
+    expect(shareablePart({ ...walk, source: 'strava_api' })).toBeNull();
+    expect(shareablePart({ ...walk, sport: 'cycling' })).toBeNull();
   });
 });
 
@@ -60,7 +68,7 @@ it('isoWeek follows ISO 8601', () => {
 describe('computeHeatmap', () => {
   let n = 0;
   const row = (person: string, over: Partial<ContributionRow> = {}): ContributionRow => ({
-    person, walkKey: 'w' + n++, week: '2026-W30', trailIds: ['T'], startCell: [0, 0], startSlot: 1000 + n * 10, ...over,
+    person, accountDay: 0, kind: 'walk', source: 'file', walkKey: 'w' + n++, week: '2026-W30', trailIds: ['T'], startCell: [0, 0], startSlot: 1000 + n * 10, ...over,
   });
   const opts = { minPeople: 3, currentWeek: '2026-W51' };
 
@@ -96,19 +104,30 @@ describe('computeHeatmap', () => {
     expect(computeHeatmap(fake, opts).trails).toEqual({});
   });
 
+  it('counts walkers and runners separately', () => {
+    const rows = [...['a', 'b', 'c'].map((p) => row(p)), ...['a', 'b', 'c', 'd'].map((p) => row(p, { kind: 'run' }))];
+    expect(computeHeatmap(rows, opts)).toMatchObject({ trails: { T: 3 }, runs: { T: 4 } });
+  });
+
+  it('ignores accounts that are too new', () => {
+    const rows = [row('a'), row('b'), row('c', { accountDay: 101 })];
+    expect(computeHeatmap(rows, { ...opts, newestAccountDay: 100 }).trails).toEqual({});
+    expect(computeHeatmap(rows, { ...opts, newestAccountDay: 101 }).trails).toEqual({ T: 3 });
+  });
+
   it('holds back the current week', () => {
     const rows = ['a', 'b', 'c'].map((p) => row(p, { week: '2026-W51' }));
-    expect(computeHeatmap(rows, opts)).toEqual({ minPeople: 3, throughWeek: null, trails: {} });
+    expect(computeHeatmap(rows, opts)).toEqual({ minPeople: 3, throughWeek: null, trails: {}, runs: {} });
   });
 });
 
 describe('validContribution', () => {
-  const ok = { walkKey: 'k', week: '2026-W30', trailIds: ['a', 'a', 'b'], startCell: [1, 2], startSlot: 5 };
+  const ok = { kind: 'walk', source: 'file', walkKey: 'k', week: '2026-W30', trailIds: ['a', 'a', 'b'], startCell: [1, 2], startSlot: 5 };
   it('accepts a well-formed contribution and dedupes trail ids', () => {
     expect(validContribution(ok)).toEqual({ ...ok, trailIds: ['a', 'b'] });
   });
   it.each([
-    ['bad week', { week: '2026-30' }], ['no trails', { trailIds: [] }], ['bad trail id', { trailIds: ['<script>'] }],
+    ['data from Strava’s API', { source: 'strava_api' }], ['unknown kind', { kind: 'ride' }], ['bad week', { week: '2026-30' }], ['no trails', { trailIds: [] }], ['bad trail id', { trailIds: ['<script>'] }],
     ['float cell', { startCell: [1.5, 2] }], ['missing slot', { startSlot: undefined }],
   ])('rejects %s', (_, over) => {
     expect(validContribution({ ...ok, ...over })).toBeNull();

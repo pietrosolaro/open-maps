@@ -7,6 +7,9 @@ CREATE TABLE sessions (
 -- One row per shared walk. person and walk_key are hashes; no GPS points are stored.
 CREATE TABLE contributions (
   person TEXT NOT NULL,
+  account_day INTEGER NOT NULL,
+  kind TEXT NOT NULL,
+  source TEXT NOT NULL,
   walk_key TEXT NOT NULL,
   week TEXT NOT NULL,
   trail_ids TEXT NOT NULL,

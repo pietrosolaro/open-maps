@@ -11,6 +11,7 @@ export interface Env {
   STRAVA_CLIENT_SECRET?: string;
   HEATMAP_SALT?: string;
   HEATMAP_MIN_PEOPLE?: string;
+  HEATMAP_MIN_ACCOUNT_DAYS?: string;
 }
 
 export default {
@@ -21,6 +22,7 @@ export default {
       appUrl: new URL(request.url).origin,
       stores: d1Stores(env.DB),
       heatmapMinPeople: Number(env.HEATMAP_MIN_PEOPLE ?? 5),
+      heatmapMinAccountDays: Number(env.HEATMAP_MIN_ACCOUNT_DAYS ?? 30),
       heatmapSalt: env.HEATMAP_SALT,
     });
     return app.fetch(request, env, ctx as never);

@@ -2,12 +2,13 @@
 import { type AppMap, fit, setData } from '../map.ts';
 import type { TrailStore } from '../osm/store.ts';
 import { climb, hikingMinutes } from '../route/plan.ts';
-import { setSharing, shareWalks, sharingOn, unshareAll } from '../heatmap/client.ts';
+import { fetchHeatmap, setSharing, shareWalks, sharingOn, unshareAll } from '../heatmap/client.ts';
 import { allWalks, deleteAllWalks, saveWalks } from '../walks/store.ts';
 import { type StravaStatus, connectStrava, disconnectStrava, fetchStravaTrack, fetchStravaWalks, stravaStatus } from '../walks/strava.ts';
 import { matchTrails } from '../heatmap/contribution.ts';
-import { cellsAlong } from '../osm/cells.ts';
-import { editingOn } from '../osm/edit.ts';
+import { type CellKey, cellsAlong } from '../osm/cells.ts';
+import { fetchRunWays } from '../run/run.ts';
+import { editingOn, signIn, signedIn } from '../osm/edit.ts';
 import { type Trail, sacName } from '../trails/trails.ts';
 import type { Walk } from '../walks/types.ts';
 import { exportFit, exportGpx } from './planner.ts';
@@ -25,6 +26,7 @@ export async function setupWalks(map: AppMap, store: TrailStore, opts: { show: (
   let walks: Walk[] = await allWalks().catch(() => []);
   let selected: string | null = null;
   let strava: StravaStatus = { configured: false, connected: false, athlete: null };
+  let heatmapOn = false; // is there a server behind this site?
   let message = '', bad = false, shareNote = '';
 
   const say = (text: string, isBad = false) => { message = text; bad = isBad; render(); };
@@ -38,7 +40,7 @@ export async function setupWalks(map: AppMap, store: TrailStore, opts: { show: (
     walks = await allWalks();
     draw();
     say(text(fresh), found.length === 0);
-    if (sharingOn() && strava.connected) void share(found);
+    if (heatmapOn && sharingOn() && signedIn()) void share(found);
   }
 
   async function importFiles(files: File[]) {
@@ -61,7 +63,7 @@ export async function setupWalks(map: AppMap, store: TrailStore, opts: { show: (
     try {
       say('Fetching walks from Strava…');
       const got = await fetchStravaWalks((n) => say(`Fetching walks from Strava… ${n} so far`));
-      await added(got, (n) => `${got.length} walks and hikes from Strava, ${n} new.`);
+      await added(got, (n) => `${got.length} walks and runs from Strava, ${n} new.`);
     } catch (e) { say(`Strava import failed: ${(e as Error).message}`, true); }
   }
 
@@ -86,13 +88,25 @@ export async function setupWalks(map: AppMap, store: TrailStore, opts: { show: (
     }
   }
 
+  const known = new Map<CellKey, ReturnType<typeof fetchRunWays>>();
+  /** Running paths in a map square, asked for once. */
+  function runWays(cell: CellKey) {
+    const got = known.get(cell) ?? fetchRunWays(cell);
+    known.set(cell, got);
+    got.catch(() => known.delete(cell));
+    return got;
+  }
+
   async function share(list: Walk[]) {
     if (!list.length) return;
     const note = (t: string) => { shareNote = t; render(); };
     try {
-      note(`Matching ${list.length} walks to trails…`);
-      const r = await shareWalks(list, async (cells) => { await store.load(cells); return store.trails(cells); }, (n) => note(`Matching walks to trails… ${n} of ${list.length}`));
-      note(`Shared ${r.shared} ${r.shared === 1 ? 'walk' : 'walks'}.` + (r.noTrail ? ` ${r.noTrail} didn’t follow a mapped trail or were too short.` : '') + (r.failed ? ` ${r.failed} couldn’t be matched because the trail servers were busy; untick and tick again later.` : ''));
+      note('Matching to paths…');
+      const r = await shareWalks(list, async (cells, isRun) => {
+        await store.load(cells);
+        return isRun ? [...new Map([...store.trails(cells), ...(await Promise.all(cells.map(runWays))).flat()].map((t) => [t.id, t])).values()] : store.trails(cells);
+      }, (n) => note(`Matching to paths… ${n} done`));
+      note(`Shared ${r.shared} ${r.shared === 1 ? 'activity' : 'activities'}.` + (r.countsFrom ? ` Your OpenStreetMap account is new, so they start counting on ${niceDate(r.countsFrom)}.` : '') + (r.noTrail ? ` ${r.noTrail} didn’t follow a mapped path, were too short, or have no date.` : '') + (r.fromStrava ? ` ${r.fromStrava} came through Strava sign-in and stay private; upload your Strava archive to add them.` : '') + (r.failed ? ` ${r.failed} couldn’t be matched because the map servers were busy; untick and tick again later.` : ''));
       await opts.heatChanged();
     } catch (e) { note(`Couldn’t share walks: ${(e as Error).message}`); }
   }
@@ -101,7 +115,7 @@ export async function setupWalks(map: AppMap, store: TrailStore, opts: { show: (
     setSharing(on);
     if (on) return share(walks);
     try {
-      shareNote = `Removed ${await unshareAll()} shared walks.`;
+      shareNote = `Removed ${await unshareAll()} shared walks and runs.`;
       render();
       await opts.heatChanged();
     } catch (e) {
@@ -116,13 +130,21 @@ export async function setupWalks(map: AppMap, store: TrailStore, opts: { show: (
     if (!strava.connected) return h('button', { class: 'btn strava', onclick: connectStrava }, 'Connect with Strava');
     return [
       h('p', { class: 'soft', style: 'margin-bottom:10px' }, `Connected as ${strava.athlete || 'Strava athlete'}`),
-      h('div', { class: 'row' }, h('button', { class: 'btn strava', onclick: () => void importStrava() }, 'Import walks and hikes'),
+      h('div', { class: 'row' }, h('button', { class: 'btn strava', onclick: () => void importStrava() }, 'Import walks and runs'),
         h('button', { class: 'btn', onclick: async () => { await disconnectStrava(); strava = await stravaStatus(); render(); } }, 'Disconnect')),
-      h('div', { class: 'share' },
-        h('label', {}, h('input', { type: 'checkbox', id: 'share-walks', checked: sharingOn(), onchange: (e: Event) => void toggleShare((e.target as HTMLInputElement).checked) }), 'Add my walks to the anonymous popularity map'),
-        h('p', { class: 'soft', style: 'margin-top:6px' }, 'We store which trails you walked, the week, and a rough start area and time (about 1 km and 30 minutes) to spot groups. Never your GPS track. The first and last few hundred metres are left out. Untick to delete it all.'),
-        shareNote ? h('p', { class: 'note', id: 'share-status' }, shareNote) : null),
+      h('p', { class: 'soft note' }, 'Only you see walks from Strava sign-in: Strava doesn’t let apps pool them. To add your history to the heatmap, use your Strava archive below.'),
     ];
+  }
+
+  function shareBox() {
+    if (!heatmapOn) return null;
+    const box = !editingOn() ? h('p', { class: 'soft' }, 'Sharing isn’t switched on yet.')
+      : !signedIn() ? [h('p', { class: 'soft', style: 'margin-bottom:10px' }, 'Help others find good places to walk and run. Sign in so each person counts once.'),
+        h('button', { class: 'btn', onclick: () => void signIn() }, 'Sign in with OpenStreetMap')]
+        : [h('label', {}, h('input', { type: 'checkbox', id: 'share-walks', checked: sharingOn(), onchange: (e: Event) => void toggleShare((e.target as HTMLInputElement).checked) }), 'Add my walks and runs to the anonymous heatmap'),
+          h('p', { class: 'soft', style: 'margin-top:6px' }, 'We store which paths you used, the week, and a rough start area and time (about 1 km and 30 minutes) to spot groups. Never your GPS track. The first and last few hundred metres are left out. Untick to delete it all.'),
+          shareNote ? h('p', { class: 'note', id: 'share-status', role: 'status' }, shareNote) : null];
+    return [h('h2', {}, 'Heatmap'), h('div', { class: 'share' }, box)];
   }
 
   /** After a walk: the trails on it that most need someone to say what they're like. */
@@ -166,11 +188,12 @@ export async function setupWalks(map: AppMap, store: TrailStore, opts: { show: (
       h('h2', {}, 'Files'),
       h('label', { class: 'drop' }, h('input', { type: 'file', id: 'files', multiple: true, accept: '.gpx,.tcx,.fit,.gz,.zip', onchange: (e: Event) => void importFiles([...((e.target as HTMLInputElement).files ?? [])]) }),
         h('b', {}, 'Choose or drop files'), h('span', { class: 'soft' }, 'GPX, TCX or FIT from any watch, or your whole Strava archive (.zip)')),
-      h('h2', {}, `Walks${walks.length ? ` (${walks.length})` : ''}`),
+      shareBox(),
+      h('h2', {}, `Walks and runs${walks.length ? ` (${walks.length})` : ''}`),
       walks.length ? h('ul', { class: 'list' }, sorted.slice(0, 300).map(walkRow)) : h('p', { class: 'soft' }, 'Nothing here yet. Imported walks are kept in this browser only, unless you choose to share them.'),
       sorted.length > 300 ? h('p', { class: 'soft note' }, 'Showing the latest 300. All of them are on the map.') : null,
       walks.length ? h('p', { class: 'note' }, h('button', { class: 'link', id: 'clear-walks', onclick: async () => {
-        if (!confirm('Delete all imported walks from this browser?')) return;
+        if (!confirm('Delete all imported walks and runs from this browser?')) return;
         await deleteAllWalks();
         walks = [];
         selected = null;
@@ -191,7 +214,7 @@ export async function setupWalks(map: AppMap, store: TrailStore, opts: { show: (
 
   draw();
   render();
-  strava = await stravaStatus();
+  [strava, heatmapOn] = await Promise.all([stravaStatus(), fetchHeatmap().then((m) => m !== null)]);
   const flag = new URLSearchParams(location.search).get('strava');
   if (flag && FLAGS[flag]) {
     [message, bad] = FLAGS[flag];

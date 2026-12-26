@@ -2,12 +2,15 @@
 // What leaves the device: which trails were walked, the ISO week, and a coarse start
 // cell and time slot used only to spot people walking together (never published).
 // No GPS points, no exact times.
-import type { Coord, Walk } from '../walks/types.ts';
-import { haversineM } from '../walks/types.ts';
+import type { Coord, Walk, WalkSource } from '../walks/types.ts';
+import { haversineM, isFootSport, isRunSport } from '../walks/types.ts';
 
 export interface Contribution {
   /** Opaque per-walk key so re-sharing the same walk replaces rather than duplicates. */
   walkKey: string;
+  /** Walkers and runners are counted separately. */
+  kind: 'walk' | 'run';
+  source: WalkSource;
   /** ISO week, e.g. "2026-W27". */
   week: string;
   trailIds: string[];
@@ -103,9 +106,14 @@ export function isoWeek(d: Date): string {
   return `${year}-W${String(week).padStart(2, '0')}`;
 }
 
-/** The part of a walk that may be used at all: null when it has no date or is too short to trim. */
+/** Strava's API agreement forbids pooling what comes through its API, so those walks are for the
+ * user's own eyes only. Files, including someone's own Strava archive, are theirs to share. */
+export const mayShare = (walk: Walk) => walk.source !== 'strava_api' && (walk.sport === 'unknown' || isFootSport(walk.sport));
+
+/** The part of a walk that may be used at all: null when it may not be shared, has no date or is
+ * too short to trim. */
 export function shareablePart(walk: Walk, rand = Math.random): Coord[] | null {
-  if (!walk.startTime) return null;
+  if (!walk.startTime || !mayShare(walk)) return null;
   const trimmed = trimEnds(walk.coords, rand);
   return trimmed.length >= 2 ? trimmed : null;
 }
@@ -117,6 +125,8 @@ export function toContribution(walk: Walk, part: Coord[], trails: MatchTrail[]):
   const start = new Date(walk.startTime);
   return {
     walkKey: walk.id,
+    kind: isRunSport(walk.sport) ? 'run' : 'walk',
+    source: walk.source,
     week: isoWeek(start),
     trailIds: trailIds.slice(0, 500),
     startCell: [Math.floor(part[0][0] * 100), Math.floor(part[0][1] * 100)],

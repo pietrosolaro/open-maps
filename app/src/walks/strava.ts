@@ -20,7 +20,7 @@ export async function stravaStatus(): Promise<StravaStatus> {
 export const connectStrava = () => { location.href = '/auth/strava/start'; };
 export const disconnectStrava = () => fetch('/auth/strava/logout', { method: 'POST' });
 
-/** Every walk and hike on the account, as previews. One request per 100 activities. */
+/** Every walk, hike and run on the account, as previews. One request per 100 activities. */
 export async function fetchStravaWalks(onPage?: (n: number) => void): Promise<Walk[]> {
   const all: Walk[] = [];
   for (let page = 1; ; page++) {

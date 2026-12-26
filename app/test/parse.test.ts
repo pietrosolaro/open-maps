@@ -50,10 +50,11 @@ describe('parseWalkFile', () => {
 describe('Strava archive', () => {
   const { walks, skipped } = parseWalkFile('export_123.zip', stravaArchive(), opts);
 
-  it('imports only walks and hikes, named and typed from activities.csv', () => {
+  it('imports only walks, hikes and runs, named and typed from activities.csv', () => {
     expect(walks.map((w) => [w.id, w.name, w.sport, w.source])).toEqual([
       ['strava:101', 'Urriellu morning', 'hike', 'strava_archive'],
       ['strava:102', 'Fuente Dé loop', 'walk', 'strava_archive'],
+      ['strava:103', 'Morning run', 'run', 'strava_archive'],
     ]);
     expect(walks[1].coords).toHaveLength(POINTS.length);
   });

@@ -4,6 +4,8 @@ import { type Bbox, type CellKey, cellBbox, cellsFor, intersects } from '../osm/
 import { bboxOf } from '../osm/fetch.ts';
 import { readCell, writeCells } from '../osm/cache.ts';
 import { type Level, type RunCell, type RunNetwork, type RunStretch, fetchRunCell, rateRunning } from '../run/run.ts';
+import type { Heatmap } from '../heatmap/client.ts';
+import { popColour } from './explore.ts';
 import { $, h, km } from './dom.ts';
 
 const MIN_ZOOM = 12.5;
@@ -21,12 +23,21 @@ export function setupRun(map: AppMap, opts: { active: () => boolean }) {
   let state: 'far' | 'loading' | 'ready' | 'error' = 'far';
   let selected: RunStretch | null = null;
   let view = 0;
+  let heat: Heatmap | null = null;
+  let runners = false; // colour by people who ran there instead of by the estimate
+  const hasRuns = () => heat !== null && Object.keys(heat.runs).length > 0;
 
   const viewBox = (): Bbox => { const b = map.getBounds(); return [b.getWest(), b.getSouth(), b.getEast(), b.getNorth()]; };
 
+  function look(w: RunStretch) {
+    if (!runners) return { colour: LEVELS[w.level].colour, rank: { great: 2, good: 1, ok: 0 }[w.level] };
+    const n = heat?.runs[w.id] ?? 0;
+    return { colour: popColour(n), rank: n >= 10 ? 2 : n ? 1 : 0 };
+  }
+
   function draw() {
     setData(map, 'run', rated.ways.map((w) => ({
-      type: 'Feature', properties: { id: w.id, colour: LEVELS[w.level].colour, rank: { great: 2, good: 1, ok: 0 }[w.level] }, geometry: { type: 'LineString', coordinates: w.coords },
+      type: 'Feature', properties: { id: w.id, ...look(w) }, geometry: { type: 'LineString', coordinates: w.coords },
     })));
   }
   const highlight = (ids: string[]) => map.setFilter('run-selected', ['in', ['get', 'id'], ['literal', ids]]);
@@ -44,8 +55,8 @@ export function setupRun(map: AppMap, opts: { active: () => boolean }) {
     try {
       for (const k of missing) {
         if (mine !== view) return;
-        let cell = await readCell<RunCell>('run:' + k);
-        if (!cell) { cell = await fetchRunCell(k); void writeCells(new Map([['run:' + k, cell]])); }
+        let cell = await readCell<RunCell>('run2:' + k);
+        if (!cell) { cell = await fetchRunCell(k); void writeCells(new Map([['run2:' + k, cell]])); }
         cells.set(k, cell);
         while (cells.size > 16) cells.delete(cells.keys().next().value!);
         rated = rateRunning([...cells.values()]);
@@ -80,7 +91,8 @@ export function setupRun(map: AppMap, opts: { active: () => boolean }) {
         w.network.metres >= 1000 ? ok(`Joins ${km(w.network.metres)} of connected paths.`) : no(`Only ${km(w.network.metres)} of connected paths.`),
         w.lit === 'yes' ? ok('Lit at night.') : w.lit === 'no' ? no('Not lit at night.') : null),
       h('dl', { class: 'facts' }, h('dt', {}, 'This part'), h('dd', {}, km(w.metres)), w.surface ? [h('dt', {}, 'Surface'), h('dd', {}, w.surface.replaceAll('_', ' '))] : null),
-      h('p', { class: 'soft note' }, 'Estimated from the map, not from real runs. Check it’s open and safe before you go.'),
+      heat?.runs[w.id] ? h('p', {}, h('b', {}, `${heat.runs[w.id]} people`), ' have run here.') : null,
+      h('p', { class: 'soft note' }, 'The rating is estimated from the map, not from real runs. Check it’s open and safe before you go.'),
     ];
   }
 
@@ -92,11 +104,14 @@ export function setupRun(map: AppMap, opts: { active: () => boolean }) {
       h('div', { class: 'status', role: 'status' }, state === 'loading' ? [h('span', { class: 'spin' }), 'Finding good places to run…']
         : state === 'error' ? [h('span', { class: 'err' }, 'The free map server isn’t answering.'), h('button', { class: 'btn small', onclick: () => void refresh() }, 'Try again')]
           : best.length ? 'Tap a path to see why it’s rated that way.' : 'No long running paths here. Try zooming out or moving the map.'),
-      h('ul', { class: 'legend' }, Object.values(LEVELS).map((l) => h('li', {}, h('div', {}, h('i', { c: l.colour }), h('span', {}, h('b', {}, l.label), h('small', {}, l.desc)))))),
+      hasRuns() ? h('div', { class: 'seg' }, ([[false, 'Estimate'], [true, 'Runners']] as const).map(([on, label]) => h('button', { 'aria-pressed': String(runners === on), onclick: () => { runners = on; draw(); render(); } }, label))) : null,
+      h('ul', { class: 'legend' }, (runners ? [[popColour(25), 'Very popular', '25 or more people'], [popColour(10), 'Popular', '10 or more people'], [popColour(1), 'Run', `At least ${heat!.minPeople} people`], [popColour(0), 'No data yet', 'Says nothing about how good it is']]
+        : Object.values(LEVELS).map((l) => [l.colour, l.label, l.desc])).map(([c, a, b]) => h('li', {}, h('div', {}, h('i', { c }), h('span', {}, h('b', {}, a), h('small', {}, b)))))),
       best.length ? [h('h2', {}, 'Best in view'), h('ul', { class: 'list' }, best.map((n) => h('li', { onmouseenter: () => highlight(n.ways.map((w) => w.id)), onmouseleave: () => highlight([]) },
         h('button', { onclick: () => { highlight(n.ways.map((w) => w.id)); fit(map, n.ways.flatMap((w) => w.coords)); } }, h('b', {}, title(n)),
-          h('small', {}, `${km(n.metres)} of connected paths${n.water && n.green ? ', water and greenery' : n.water ? ', by water' : n.green ? ', greenery' : ''}`)))))] : null,
-      h('p', { class: 'soft note' }, 'Estimated from the map: traffic, water, greenery, signed routes and how far the paths connect. It isn’t a count of runners.'),
+          h('small', {}, `${km(n.metres)} of paths${n.water && n.green ? ', water and greenery' : n.water ? ', by water' : n.green ? ', greenery' : ''}`)))))] : null,
+      h('p', { class: 'soft note' }, runners ? `A path counts once ${heat!.minPeople} independent people have run it. Groups count once, and this week’s runs appear next week.`
+        : 'Estimated from the map: traffic, water, greenery, signed routes and how far the paths connect. It isn’t a count of runners.'),
     ];
   }
 
@@ -113,5 +128,5 @@ export function setupRun(map: AppMap, opts: { active: () => boolean }) {
   let timer = 0;
   map.on('moveend', () => { clearTimeout(timer); timer = window.setTimeout(() => void refresh(), 350); });
   render();
-  return { refresh };
+  return { refresh, setHeat: (m: Heatmap | null) => { heat = m; if (!hasRuns()) runners = false; draw(); render(); } };
 }

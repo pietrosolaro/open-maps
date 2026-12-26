@@ -11,6 +11,8 @@ const PENDING = 'opentrails.osm.login';
 
 export const editingOn = () => CLIENT_ID !== '';
 export const signedIn = () => localStorage.getItem(TOKEN) !== null;
+/** For our own server, which asks OSM whose login it is and doesn't keep it. */
+export const osmAuth = () => `Bearer ${localStorage.getItem(TOKEN)}`;
 export const signOut = () => localStorage.removeItem(TOKEN);
 
 const base64url = (b: Uint8Array) => btoa(String.fromCharCode(...b)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
@@ -23,7 +25,7 @@ export async function signIn() {
   const challenge = base64url(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier))));
   sessionStorage.setItem(PENDING, JSON.stringify({ verifier, state, hash: location.hash }));
   location.href = `${SITE}/oauth2/authorize?` + new URLSearchParams({
-    client_id: CLIENT_ID, redirect_uri: redirectUri(), response_type: 'code', scope: 'write_api', state,
+    client_id: CLIENT_ID, redirect_uri: redirectUri(), response_type: 'code', scope: 'write_api read_prefs', state,
     code_challenge: challenge, code_challenge_method: 'S256',
   });
 }

@@ -15,10 +15,11 @@ export interface RunCell { ways: RunWay[]; around: Around[] }
 const ROUTES = `('hiking','foot','running','walking','fitness_trail')`;
 const boxOf = (cell: CellKey) => `ST_MakeEnvelope(${cellBbox(cell).map((v) => v.toFixed(5)).join(',')},4326)`;
 
+// Pavements are left out, except long named ones: that's how Copacabana's promenade is mapped.
 const waysSql = (box: string) => `SELECT osm_id, jsonb_build_object('highway',tags->'highway','name',tags->'name','surface',tags->'surface','lit',tags->'lit') AS tags, geom
   FROM postpass_line WHERE osm_type='W' AND geom && ${box} AND length_m > 25
   AND tags->>'highway' IN ('footway','path','pedestrian','track','cycleway','living_street','bridleway')
-  AND coalesce(tags->>'footway','') NOT IN ('sidewalk','crossing','traffic_island','access_aisle')
+  AND (coalesce(tags->>'footway','') NOT IN ('sidewalk','crossing','traffic_island','access_aisle') OR (tags->>'footway'='sidewalk' AND tags ? 'name' AND length_m > 1000))
   AND coalesce(tags->>'indoor','no')='no' AND coalesce(tags->>'foot','yes')<>'no'
   AND coalesce(tags->>'access','yes') NOT IN ('no','private')`;
 
@@ -31,9 +32,9 @@ const lakesideSql = (box: string) => `WITH water AS MATERIALIZED (SELECT ST_Simp
 const STREET = /^(residential|unclassified|service|tertiary|living_street)$/;
 
 // Clipped and simplified on the server: whole lakes and rivers would be megabytes.
-const aroundSql = (box: string) => `SELECT CASE WHEN tags->>'natural'='water' THEN 'water' ELSE 'green' END AS kind, tags->>'name' AS name, ST_Simplify(ST_ClipByBox2D(geom,${box}),0.00008) AS geom
+const aroundSql = (box: string) => `SELECT CASE WHEN tags->>'natural' IN ('water','beach') THEN 'water' ELSE 'green' END AS kind, tags->>'name' AS name, ST_Simplify(ST_ClipByBox2D(geom,${box}),0.00008) AS geom
   FROM postpass_polygon WHERE geom && ${box} AND area_m2 > 8000
-  AND (tags->>'natural' IN ('water','wood','heath') OR tags->>'leisure' IN ('park','nature_reserve','garden') OR tags->>'landuse' IN ('forest','recreation_ground'))
+  AND (tags->>'natural' IN ('water','beach','wood','heath') OR tags->>'leisure' IN ('park','nature_reserve','garden') OR tags->>'landuse' IN ('forest','recreation_ground'))
   UNION ALL SELECT CASE WHEN osm_type='R' THEN 'route' WHEN tags ? 'highway' THEN 'busy' ELSE 'water' END AS kind, tags->>'name' AS name, ST_Simplify(ST_ClipByBox2D(geom,${box}),0.00005) AS geom
   FROM postpass_line WHERE geom && ${box} AND (tags->>'highway' IN ('motorway','trunk','primary','secondary') OR tags->>'waterway' IN ('river','canal') OR tags->>'natural'='coastline'
   OR (osm_type='R' AND tags->>'route' IN ${ROUTES}))`;
@@ -65,15 +66,25 @@ export function toAround(features: Feature[]): Around[] {
   return out;
 }
 
+/** Just the paths and lakeside streets, for matching someone's runs to them. */
+export async function fetchRunWays(cell: CellKey): Promise<{ id: string; coords: Pt[] }[]> {
+  const box = boxOf(cell);
+  return toWays((await Promise.all([postpass(waysSql(box)), postpass(lakesideSql(box))])).flat());
+}
+
+function toWays(features: Feature[]): RunWay[] {
+  return features.flatMap((f): RunWay[] => {
+    const t = f.properties.tags as Record<string, string | null>, g = f.geometry as GeoJSON.MultiLineString | GeoJSON.LineString;
+    const coords = (g.type === 'LineString' ? g.coordinates : g.coordinates.flat()) as Pt[];
+    return coords.length < 2 ? [] : [{ id: 'w' + f.properties.osm_id, name: t.name ?? '', highway: t.highway ?? '', surface: t.surface ?? '', lit: t.lit ?? '', coords }];
+  });
+}
+
 export async function fetchRunCell(cell: CellKey): Promise<RunCell> {
   const box = boxOf(cell);
   const [paths, lakeside, around] = await Promise.all([postpass(waysSql(box)), postpass(lakesideSql(box)), postpass(aroundSql(box))]);
   return {
-    ways: [...paths, ...lakeside].flatMap((f): RunWay[] => {
-      const t = f.properties.tags as Record<string, string | null>, g = f.geometry as GeoJSON.MultiLineString | GeoJSON.LineString;
-      const coords = (g.type === 'LineString' ? g.coordinates : g.coordinates.flat()) as Pt[];
-      return coords.length < 2 ? [] : [{ id: 'w' + f.properties.osm_id, name: t.name ?? '', highway: t.highway ?? '', surface: t.surface ?? '', lit: t.lit ?? '', coords }];
-    }),
+    ways: toWays([...paths, ...lakeside]),
     around: toAround(around),
   };
 }
@@ -146,7 +157,26 @@ export function rateRunning(cells: RunCell[]): { ways: RunStretch[]; networks: R
     n.water = n.ways.reduce((s, w) => s + (w.water ? w.metres : 0), 0) > n.metres * 0.3;
     n.green = n.ways.reduce((s, w) => s + (w.green ? w.metres : 0), 0) > n.metres * 0.3;
   }
-  return { ways: out, networks: [...networks.values()].filter((n) => n.metres >= 800 && n.worth > 0).sort((a, b) => b.worth - a.worth) };
+  return { ways: out, networks: samePlace([...networks.values()]).filter((n) => n.metres >= 800 && n.worth > 0).sort((a, b) => b.worth - a.worth) };
+}
+
+/** A lake or park is one place to run even where its paths are cut by a road crossing: joins
+ * networks with the same name that come within 200 m of each other. Only for the list; how
+ * far you can go without a break still decides each path's rating. */
+function samePlace(networks: RunNetwork[]): RunNetwork[] {
+  const out: { n: RunNetwork; near: NearLines }[] = [];
+  for (const n of [...networks].sort((a, b) => b.metres - a.metres)) {
+    const home = n.name ? out.find((o) => o.n.name === n.name && n.ways.some((w) => w.coords.some((p) => o.near.find(p, 200) !== null))) : undefined;
+    if (home) {
+      home.n = { ...home.n, metres: home.n.metres + n.metres, worth: home.n.worth + n.worth, ways: [...home.n.ways, ...n.ways], water: home.n.water || n.water, green: home.n.green || n.green };
+      for (const w of n.ways) home.near.add(w.coords);
+    } else {
+      const near = new NearLines();
+      if (n.name) for (const w of n.ways) near.add(w.coords);
+      out.push({ n, near });
+    }
+  }
+  return out.map((o) => o.n);
 }
 
 /** Points along a line, about every 30 m, at least one. */

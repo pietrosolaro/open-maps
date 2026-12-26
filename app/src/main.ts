@@ -42,8 +42,8 @@ $('grip').onclick = () => {
 
 const map = await createMap();
 const store = new TrailStore();
-const explore = setupExplore(map, store, { active: () => activity === 'hike', canSelect: () => tab !== 'plan' && activity === 'hike', onSelect: () => showTab('explore') });
 const run = setupRun(map, { active: () => activity === 'run' && tab === 'run' });
+const explore = setupExplore(map, store, { active: () => activity === 'hike', canSelect: () => tab !== 'plan' && activity === 'hike', onSelect: () => showTab('explore'), onHeat: (m) => run.setHeat(m) });
 setupPlanner(map, { active: () => tab === 'plan', placeAt: explore.placeAt });
 const cursor = () => { map.getCanvas().style.cursor = tab === 'plan' ? 'crosshair' : ''; };
 $('tabs').addEventListener('click', cursor);

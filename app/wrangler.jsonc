@@ -18,7 +18,8 @@
     }
   ],
   "vars": {
-    "HEATMAP_MIN_PEOPLE": "5"
+    "HEATMAP_MIN_PEOPLE": "5",
+    "HEATMAP_MIN_ACCOUNT_DAYS": "30"
   }
   // Secrets (set with `npx wrangler secret put NAME`): STRAVA_CLIENT_ID, STRAVA_CLIENT_SECRET, HEATMAP_SALT
 }

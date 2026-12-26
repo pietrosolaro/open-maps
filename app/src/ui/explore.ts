@@ -24,13 +24,14 @@ const START: [string, number, number][] = [
   ['Yosemite', -119.55, 37.74], ['Torres del Paine', -72.98, -50.95], ['Annapurna', 83.82, 28.53], ['Tongariro', 175.64, -39.14],
 ];
 const ROUTE = '#2370c8';
-const popColour = (n: number) => (n >= 25 ? '#8f0052' : n >= 10 ? '#d6257f' : n > 0 ? '#ef7fb5' : UNKNOWN);
+export const popColour = (n: number) => (n >= 25 ? '#8f0052' : n >= 10 ? '#d6257f' : n > 0 ? '#ef7fb5' : UNKNOWN);
 
-export function setupExplore(map: AppMap, store: TrailStore, opts: { active: () => boolean; canSelect: () => boolean; onSelect: () => void }) {
+export function setupExplore(map: AppMap, store: TrailStore, opts: { active: () => boolean; canSelect: () => boolean; onSelect: () => void; onHeat: (m: Heatmap | null) => void }) {
   const root = $('tab-explore');
   let mode: ColourMode = 'sac';
   const hidden = new Set<string>();
   let heat: Heatmap | null = null;
+  const counted = () => heat !== null && Object.keys(heat.trails).length > 0;
   let state: 'far' | 'loading' | 'ready' | 'error' = 'far';
   const wide = new Map<CellKey, WideCell>();
   const isWide = () => map.getZoom() < MIN_ZOOM;
@@ -221,7 +222,7 @@ export function setupExplore(map: AppMap, store: TrailStore, opts: { active: () 
     const k = heat?.minPeople ?? 5;
     const rows: [string, string, string][] = mode === 'confidence' ? [[GOOD, 'Well checked', 'Edited 4 or more times'], [FAIR, 'Checked', 'Edited 2 or 3 times'], [POOR, 'Unchecked', 'Mapped once, never revisited']]
       : mode === 'freshness' ? [[GOOD, 'Fresh', 'Edited in the last 2 years'], [FAIR, 'Ageing', '2 to 5 years ago'], [POOR, 'Stale', 'More than 5 years ago']]
-        : [[popColour(25), 'Very popular', '25 or more people'], [popColour(10), 'Popular', '10 or more people'], [popColour(1), 'Walked', `At least ${k} people`], [ROUTE, 'On a marked route', 'Official or signed walking route'], [UNKNOWN, 'No data yet', 'Says nothing about safety']].slice(heat ? 0 : 3) as [string, string, string][];
+        : [[popColour(25), 'Very popular', '25 or more people'], [popColour(10), 'Popular', '10 or more people'], [popColour(1), 'Walked', `At least ${k} people`], [ROUTE, 'On a marked route', 'Official or signed walking route'], [UNKNOWN, 'No data yet', 'Says nothing about safety']].slice(counted() ? 0 : 3) as [string, string, string][];
     return rows.map(([c, a, b]) => h('li', {}, h('div', {}, h('i', { c }), h('span', {}, h('b', {}, a), h('small', {}, b)))));
   }
 
@@ -275,8 +276,8 @@ export function setupExplore(map: AppMap, store: TrailStore, opts: { active: () 
       h('div', { class: 'seg' }, modes.map(([m, label]) => h('button', { 'aria-pressed': String(m === mode), onclick: () => { mode = m; restyle(); render(); void loadEdits(); void loadRoutes(); } }, label))),
       h('ul', { class: 'legend' }, legend(trails.map(levelOf))),
       mode === 'sac' ? h('p', { class: 'note' }, guideLink('What do T1 to T6 mean?')) : null,
-      mode === 'popularity' ? h('p', { class: 'soft', style: 'margin-top:10px' }, heat
-        ? `A trail counts once ${heat.minPeople} independent people have walked it. Groups count once, and this week’s walks appear next week.`
+      mode === 'popularity' ? h('p', { class: 'soft', style: 'margin-top:10px' }, counted()
+        ? `A trail counts once ${heat!.minPeople} independent people have walked it. Groups count once, and this week’s walks appear next week.`
         : 'Marked routes are often the busiest, but this isn’t a count of walkers. Real counts appear once people share their walks.') : null,
       editsFailed && (mode === 'confidence' || mode === 'freshness') ? h('p', { class: 'note err' }, 'OpenStreetMap didn’t send the edit dates. Grey trails are unknown.') : null,
       shortList(trails),
@@ -336,7 +337,7 @@ export function setupExplore(map: AppMap, store: TrailStore, opts: { active: () 
   let timer = 0;
   map.on('moveend', () => { clearTimeout(timer); timer = window.setTimeout(() => void refresh(), 350); });
 
-  async function loadHeat(fresh = false) { heat = await fetchHeatmap(fresh); draw(); render(); }
+  async function loadHeat(fresh = false) { heat = await fetchHeatmap(fresh); opts.onHeat(heat); draw(); render(); }
   restyle();
   void refresh();
   void loadHeat();

@@ -41,6 +41,14 @@ describe('rateRunning', () => {
     const r = rateRunning([{ around: [lake], ways: [way('street', long(106, 21, 4), 'residential')] }]);
     expect(r.ways[0]).toMatchObject({ level: 'good', street: true });
   });
+  it('lists a lake once, even when its paths are cut in two', () => {
+    const half = { kind: 'water' as const, name: 'West Lake', lines: [long(106.0002, 21, 4)], polygons: [] };
+    const a = way('a', long(106, 21, 1.5)), b = way('b', long(106, 21.0145, 1.5)); // about 110 m apart
+    const r = rateRunning([{ around: [half], ways: [a, b] }]);
+    expect(r.networks).toHaveLength(1);
+    expect(r.networks[0].ways).toHaveLength(2);
+    expect(r.ways[0].network.metres).toBeLessThan(1600); // the rating still knows there's a gap
+  });
   it('adds up paths that join, wherever they meet', () => {
     const a = way('a', long(106, 21, 1.6)), b = way('b', [a.coords[5], [106.0001, 21.0001]]);
     const r = rateRunning([{ around: [lake], ways: [a, b] }]);

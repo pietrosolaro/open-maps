@@ -19,7 +19,6 @@ export interface HeatmapStore {
   /** Inserts or replaces the person's contributions (keyed by person + walkKey). */
   put(rows: ContributionRow[]): Promise<void>;
   deletePerson(person: string): Promise<number>;
-  countForPerson(person: string): Promise<number>;
   all(): Promise<ContributionRow[]>;
 }
 
@@ -60,7 +59,6 @@ export function localStores(dir: string | null): Stores {
         contribs.save(contribs.get().filter((r) => r.person !== person));
         return before - contribs.get().length;
       },
-      countForPerson: async (person) => contribs.get().filter((r) => r.person === person).length,
       all: async () => contribs.get(),
     },
   };

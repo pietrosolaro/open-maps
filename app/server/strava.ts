@@ -1,6 +1,6 @@
 // Strava API client. Only the server talks to Strava, because the token exchange needs the
 // app's client secret (Strava has no PKCE flow for public clients).
-import { type Coord, type Walk, decodePolyline, isWalkSport, normaliseSport } from '../src/walks/types.ts';
+import { type Coord, type Walk, decodePolyline, isFootSport, normaliseSport } from '../src/walks/types.ts';
 
 export const STRAVA_BASE = 'https://www.strava.com';
 
@@ -92,7 +92,7 @@ interface StravaActivity {
 }
 
 /**
- * One page of the athlete's walks and hikes, newest first, with Strava's simplified route
+ * One page of the athlete's walks, hikes and runs, newest first, with Strava's simplified route
  * as a preview. One API request per page of 100 activities.
  */
 export async function listWalks(cfg: StravaConfig, tokens: StravaTokens, page: number): Promise<{ walks: Walk[]; done: boolean }> {
@@ -101,7 +101,7 @@ export async function listWalks(cfg: StravaConfig, tokens: StravaTokens, page: n
   for (const a of acts) {
     const sport = a.sport_type ?? a.type;
     const poly = a.map?.summary_polyline;
-    if (!isWalkSport(sport) || !poly) continue;
+    if (!isFootSport(sport) || !poly) continue;
     walks.push({
       id: 'strava:' + a.id,
       source: 'strava_api',

@@ -21,19 +21,22 @@ export interface Walk {
   preview?: boolean;
 }
 
-/** Activity types we import. Everything else (runs, rides, swims) is skipped. */
-export const WALK_SPORTS = new Set(['hike', 'hiking', 'walk', 'walking', 'mountaineering', 'snowshoe']);
+/** Activity types we import. Everything else (rides, swims, treadmill runs) is skipped. */
+const WALK_SPORTS = new Set(['hike', 'walk', 'mountaineering', 'snowshoe']);
+const RUN_SPORTS = new Set(['run', 'trailrun']);
 
 export function normaliseSport(raw: string | null | undefined): string {
   const s = (raw ?? '').toLowerCase().replace(/[^a-z]/g, '');
   if (s === 'hiking') return 'hike';
   if (s === 'walking') return 'walk';
+  if (s === 'running') return 'run';
+  if (s === 'trailrunning') return 'trailrun';
   return s || 'unknown';
 }
 
-export function isWalkSport(raw: string | null | undefined): boolean {
-  return WALK_SPORTS.has(normaliseSport(raw));
-}
+export const isRunSport = (raw: string | null | undefined) => RUN_SPORTS.has(normaliseSport(raw));
+/** Walks, hikes and runs. */
+export const isFootSport = (raw: string | null | undefined) => WALK_SPORTS.has(normaliseSport(raw)) || isRunSport(raw);
 
 const R = 6371008.8;
 export function haversineM(a: Coord, b: Coord): number {

@@ -26,8 +26,8 @@ One-time setup, from your own machine:
 cd app
 npx wrangler login                       # opens the browser
 npx wrangler d1 create opentrails        # copy the database_id into wrangler.jsonc
-npx wrangler secret put STRAVA_CLIENT_ID
-npx wrangler secret put STRAVA_CLIENT_SECRET
+npx wrangler secret put STRAVA_CLIENT_ID      # optional, for "Connect with Strava"
+npx wrangler secret put STRAVA_CLIENT_SECRET  # optional
 npx wrangler secret put HEATMAP_SALT     # any long random string; keep it, changing it resets who-is-who
 ```
 
@@ -78,7 +78,8 @@ Off until there's a client ID. Once, from any OpenStreetMap account:
 
 1. Go to https://www.openstreetmap.org/oauth2/applications/new
 2. Redirect URIs, one per line: the site's exact address (e.g. `https://pietrosolaro.github.io/open-maps/`)
-   and `http://127.0.0.1:5173/` for local work. Untick "Confidential application". Tick only "Modify the map".
+   the Cloudflare address, and `http://127.0.0.1:5173/` for local work. Untick "Confidential application". Tick "Read user preferences" and
+   "Modify the map".
 3. Put the Client ID (public, not a secret) in `app/.env.production` as `VITE_OSM_CLIENT_ID=...` and rebuild.
 
 People then sign in with their own OSM account, answer up to three questions about a trail they walked,
@@ -86,13 +87,20 @@ and approve the exact tag changes before they're sent. Nothing is edited automat
 
 ## Heatmap
 
-Opt-in, under My walks, for Strava-connected users (one Strava account = one person). Each walk is
-matched to trails in the browser after trimming 300–800 m off both ends; the server receives only
-trail ids, the ISO week, and a ~1 km start cell and 30-minute slot used to spot group walks. The
-public map counts independent people per trail: group walks count once, accounts that walk together
-twice are linked, a trail needs `HEATMAP_MIN_PEOPLE` (default 5) people, and the current week is held
-back. Unticking the option deletes everything the user shared. Logic: `server/heatmap.ts`,
-`src/heatmap/contribution.ts`.
+Opt-in, under My walks, after signing in with OpenStreetMap (one account = one person). Each walk or
+run is matched to paths in the browser after trimming 300–800 m off both ends; the server receives only
+path ids, the ISO week, where the file came from, and a ~1 km start cell and 30-minute slot used to spot
+groups. The browser sends its OSM login along so the server can ask OSM whose it is; the login isn't
+stored, only a salted hash of the account id and the account's creation day.
+
+The public map counts independent people per path, walkers and runners separately: groups count once,
+accounts seen together twice are linked, a path needs `HEATMAP_MIN_PEOPLE` (default 5) people, accounts
+count once they are `HEATMAP_MIN_ACCOUNT_DAYS` (default 30) old, and the current week is held back.
+Unticking the option deletes everything the user shared.
+
+Only uploaded files count, including someone's own Strava archive. Strava's API agreement forbids
+pooling data from its API, so walks from Strava sign-in are never shared; the browser skips them and the
+server rejects them. Logic: `server/heatmap.ts`, `server/osm.ts`, `src/heatmap/`.
 
 ## Where things are
 

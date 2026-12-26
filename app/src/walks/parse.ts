@@ -3,7 +3,7 @@
 import { gpx, tcx } from '@tmcw/togeojson';
 import { Decoder, Stream } from '@garmin/fitsdk';
 import { gunzipSync, unzipSync, strFromU8 } from 'fflate';
-import { type Coord, type Walk, type WalkSource, isWalkSport, normaliseSport, trackLengthM } from './types.ts';
+import { type Coord, type Walk, type WalkSource, isFootSport, normaliseSport, trackLengthM } from './types.ts';
 
 type DomParserCtor = new () => { parseFromString(s: string, type: string): unknown };
 
@@ -110,7 +110,7 @@ function parseFit(bytes: Uint8Array) {
 
 /**
  * Strava "Download your account" archive: activities.csv lists every activity with its type
- * and the path of its original file under activities/. We import only walks and hikes and
+ * and the path of its original file under activities/. We import only walks, hikes and runs and
  * never read the (often huge) media folder.
  */
 export function parseStravaArchive(bytes: Uint8Array, opts: ParseOptions = {}): ImportResult {
@@ -129,7 +129,7 @@ export function parseStravaArchive(bytes: Uint8Array, opts: ParseOptions = {}): 
   const result: ImportResult = { walks: [], skipped: [] };
   for (const row of rows) {
     const type = row[iType], file = row[iFile];
-    if (!isWalkSport(type)) continue;
+    if (!isFootSport(type)) continue;
     if (!file) { result.skipped.push({ file: row[iName] ?? row[iId], reason: 'no GPS file (manual activity?)' }); continue; }
     const data = files[file];
     if (!data) { result.skipped.push({ file, reason: 'missing from archive' }); continue; }

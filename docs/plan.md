@@ -1,5 +1,54 @@
 # OpenTrails: plan
 
+> **Find a good hike anywhere, and know what you're getting into.** Free, and kept honest by the
+> people who walk it.
+
+OpenTrails is a front end for OpenStreetMap plus the thing OpenStreetMap doesn't have: an open
+record of how well proven each hike is. It's for the whole world, not one region.
+
+## The first version (built)
+
+1. **Ask:** a place, how long, how hard.
+2. **Choose:** up to five complete round trips, each marked *Well proven*, *Some evidence* or *Unknown*.
+3. **Invite:** a link carries the whole hike. Friends need no account. The link never carries our
+   verdict; it's worked out again when opened, so a link can't claim a bad route is well proven.
+4. **Go:** the hike and its map are saved for use with no signal. This is always free, for safety.
+5. **Answer:** "Was it like we said?" Published answers go to Mangrove, an open review service.
+
+### How a hike is judged
+
+| Sign | Points |
+|---|---|
+| Two or more people shared public GPS tracks at three spots on the way out (one person: 1) | 2 |
+| Signed hiking routes cover 70% of the trail (35%: 1) | 2 |
+| 70% of the trail has a difficulty rating | 1 |
+| 60% was edited in the last 4 years, and more than once | 1 |
+
+Well proven needs 4 points, including full marks for GPS tracks or signs. Some evidence needs 2.
+One reported problem in the last year takes "well proven" away. Good reports never add points, because
+we can't yet tell whether they come from different people. Closed or unmapped parts make it Unknown.
+We never call a hike safe.
+
+### Known limits
+
+- Hikes only go to places mapped in OpenStreetMap, by paths mapped there. Some areas give few or none.
+- Walks that end somewhere else (village to village) aren't offered yet.
+- No weather, closures or landslide data. Snow is a rough guess from height, latitude and season.
+- Nobody pools who shares, joins or answers yet: that needs the server (Cloudflare).
+
+## Next
+
+- Pool answers and count shared hikes on the server; publish them as open data with an open API.
+- Earn it or pay it: finding hikes, warnings and the map for your hike stay free. Extras (whole
+  regions offline, trips over several days, watch sync, alerts) are earned by reporting on hikes or
+  bringing friends who report, or paid for. Not before people come back on their own.
+- Runs the same way. The heatmap, Strava and the iOS app are paused.
+- Pick a name (OpenTrails is already a data format and a New Zealand app) and a licence.
+
+---
+
+# Earlier plan: map tools, heatmap and iOS
+
 Status: built in `app/`: worldwide trail map, route planning with a difficulty limit, GPX/FIT export,
 walk import, opt-in heatmap, and OpenStreetMap editing. Waiting on accounts only the owner can create:
 an OSM app ID (editing), a Strava app and Cloudflare (Strava sign-in and heatmap). iOS app last.

@@ -152,7 +152,7 @@ export const setData = (map: AppMap, source: string, features: GeoJSON.Feature[]
 
 /** Room taken by the panel, so things we zoom to aren't hidden behind it. */
 export function padding(): { top: number; right: number; bottom: number; left: number } {
-  return window.innerWidth > 760 ? { top: 60, right: 80, bottom: 60, left: 450 } : { top: 90, right: 40, bottom: Math.round(window.innerHeight * 0.52) + 30, left: 40 };
+  return window.innerWidth > 760 ? { top: 60, right: 80, bottom: 60, left: 450 } : { top: document.body.dataset.mode === 'find' ? 40 : 90, right: 40, bottom: Math.round(window.innerHeight * (document.body.dataset.mode === 'find' ? 0.58 : 0.52)) + 30, left: 40 };
 }
 /** Flies so the point lands in the middle of the uncovered part. An offset, not padding: padding
  * given to flyTo sticks to the map and would be added again by every later fit(). */

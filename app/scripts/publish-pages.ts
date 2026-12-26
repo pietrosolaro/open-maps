@@ -9,6 +9,7 @@ const root = fileURLToPath(new URL('../..', import.meta.url));
 
 for (const dir of ['assets', 'data']) rmSync(root + dir, { recursive: true, force: true });
 cpSync(app + 'dist/index.html', root + 'index.html');
+for (const f of ['sw.js', 'app.webmanifest', 'icon.svg']) cpSync(app + 'dist/' + f, root + f);
 cpSync(app + 'dist/assets', root + 'assets', { recursive: true });
 writeFileSync(root + '.nojekyll', '');
 console.log('Copied dist/ to the repo root for GitHub Pages.');

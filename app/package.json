@@ -30,6 +30,7 @@
     "@types/node": "^26.6.12",
     "@xmldom/xmldom": "^0.9.12",
     "concurrently": "^10.1.0",
+    "fast-png": "^8.0.0",
     "typescript": "^7.1.2",
     "vite": "^8.4.4",
     "vitest": "^5.1.2",

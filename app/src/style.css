@@ -209,3 +209,107 @@ h2 + .conf { margin-top: 0; }
 
 .update { position: fixed; z-index: 9; left: 50%; top: 16px; translate: -50% 0; display: flex; align-items: center; gap: 14px; padding: 9px 9px 9px 18px; border-radius: 14px; background: var(--paper); box-shadow: var(--shadow); font-weight: 600; white-space: nowrap; }
 @media (max-width: 760px) { .update { top: 84px; } }
+
+/* Finding a hike */
+body[data-mode='find'] :is(#top, #tabs, #tofind), body[data-mode='tools'] #bar { display: none; }
+#tofind { margin: 12px 16px 2px; flex: none; justify-content: flex-start; }
+body[data-mode='tools'] #tabs { margin-top: 0; }
+body[data-mode='find'] #panel { top: 16px; max-height: calc(100% - 32px); width: 412px; }
+#find h1 { font-size: 28px; text-wrap: balance; }
+#find h2 { font-size: 18px; }
+.askform { display: grid; gap: 8px; margin-top: 20px; }
+.askform > :is(label, b) { font-weight: 700; font-size: 17px; margin-top: 10px; }
+.askform > label:first-child { margin-top: 0; }
+.where { display: flex; gap: 8px; }
+.where input { flex: 1; height: 52px; padding: 0 14px; border: 2px solid var(--ink); border-radius: 12px; background: var(--paper); font-size: 18px; }
+.where .btn { height: 52px; white-space: nowrap; }
+.pickone button { min-height: 46px; font-size: 16px; }
+.pickone button[aria-pressed='true'] { background: var(--ink); color: #fff; }
+.btn.big { min-height: 54px; font-size: 18px; width: 100%; margin-top: 10px; }
+.hits { list-style: none; padding: 0; }
+.hits:empty { display: none; }
+.hits button { display: block; width: 100%; padding: 9px 10px; text-align: left; border-radius: 9px; font-weight: 600; }
+.hits button:hover { background: var(--fill); }
+.hits small { display: block; font-weight: 400; color: var(--soft); font-size: 14px; }
+.askform .warnbox { margin-top: 4px; }
+.askback { padding: 14px 16px; margin-bottom: 22px; border-radius: 13px; background: #fff6c9; }
+.askback b { font-size: 18px; }
+.askback .row { margin-top: 10px; }
+.foot { margin-top: 24px; font-size: 15px; }
+.lead { margin-top: 12px; }
+
+/* Results as the arms of a trail signpost */
+.blade { display: block; position: relative; padding: 10px 42px 11px 15px; background: var(--sign); color: var(--ink); text-align: left; clip-path: polygon(0 0, calc(100% - 30px) 0, 100% 50%, calc(100% - 30px) 100%, 0 100%); border-radius: 5px 0 0 5px; }
+.blade :is(b, h1) { display: block; font-size: 20px; line-height: 1.15; font-weight: 700; letter-spacing: -.01em; overflow-wrap: anywhere; }
+.blade > span { display: block; margin-top: 2px; font-weight: 600; font-variant-numeric: tabular-nums; }
+#find .blade h1 { font-size: 27px; }
+.guidepost { list-style: none; padding: 14px 0 4px 14px; margin-top: 14px; position: relative; }
+.guidepost::before { content: ''; position: absolute; left: 0; top: 0; bottom: -18px; width: 9px; border-radius: 5px 5px 0 0; background: linear-gradient(90deg, #6d5a45, #927b61 45%, #6d5a45); }
+.guidepost li + li { margin-top: 18px; }
+.guidepost button { display: block; width: calc(100% + 14px); margin-left: -14px; position: relative; text-align: left; border-radius: 6px; }
+.guidepost button:hover .blade { background: #ffdf3d; }
+.under { display: block; padding: 7px 4px 0 26px; font-size: 15px; line-height: 1.35; color: var(--soft); }
+.under .level { margin-bottom: 1px; }
+
+/* The verdict: shape as well as colour, so it never rests on colour alone */
+.level { display: flex; align-items: center; gap: 7px; font-weight: 700; font-size: 16px; color: var(--ink); }
+.level i { width: 20px; height: 20px; flex: none; border-radius: 50%; color: #fff; font: 700 13px/20px sans-serif; text-align: center; }
+.level i::before { content: '✓'; }
+.level.proven i { background: #1f7a46; }
+.level.some i { background: #b87700; }
+.level.some i::before { content: '~'; }
+.level.unknown i { background: var(--bad); }
+.level.unknown i::before { content: '?'; }
+.verdict { margin-top: 16px; padding: 13px 15px; border-radius: 12px; border: 2px solid #1f7a46; background: #eef8f1; }
+.verdict.some { border-color: #b87700; background: #fff8e6; }
+.verdict.unknown { border-color: var(--bad); background: #fdf0f0; }
+.verdict .level { font-size: 19px; }
+.verdict p { margin-top: 3px; }
+.verdict small { color: var(--soft); font-size: 14px; }
+.said { list-style: none; padding: 0; }
+.said li { position: relative; padding: 5px 0 5px 28px; }
+.said li::before { position: absolute; left: 0; top: 7px; width: 19px; height: 19px; border-radius: 50%; color: #fff; font: 700 12px/19px sans-serif; text-align: center; }
+.said.know li::before { content: '✓'; background: #1f7a46; }
+.said.gap li::before { content: '?'; background: #5b6b7a; }
+.said.risk li::before { content: '!'; background: #c2410c; }
+.invite { margin-bottom: 14px; padding: 13px 15px; border-radius: 12px; background: var(--ink); color: #fff; }
+.invite b { font-size: 18px; }
+.invite p { margin-top: 3px; overflow-wrap: anywhere; }
+
+#bar { flex: none; padding: 11px 16px calc(12px + env(safe-area-inset-bottom)); border-top: 1px solid var(--line); background: var(--paper); }
+#bar:empty { display: none; }
+#bar p:empty { display: none; }
+#bar p { margin-bottom: 8px; }
+#bar > .link { margin-bottom: 10px; min-height: 32px; }
+.two { display: grid; grid-template-columns: 1fr 1fr; gap: 9px; }
+.two .btn { min-height: 50px; font-size: 17px; padding: 0 8px; }
+
+.outcomes { display: grid; gap: 9px; margin: 18px 0; }
+.outcomes button { min-height: 58px; border-radius: 13px; border: 2px solid var(--line); font-weight: 700; font-size: 18px; }
+.outcomes button:hover { border-color: var(--ink); }
+.outcomes button[aria-pressed='true'] { background: var(--ink); border-color: var(--ink); color: #fff; }
+.chips button[aria-pressed='true'] { background: var(--ink); border-color: var(--ink); color: #fff; }
+.maplibregl-marker.pin { padding: 0; }
+
+@media (max-width: 760px) {
+  body[data-mode='find'] #panel { top: auto; max-height: none; width: auto; padding-bottom: 0; }
+  body[data-mode='find'][data-sheet='full'] #panel { height: 100%; border-radius: 0; }
+  body[data-mode='find'][data-sheet='full']:is([data-view='ask'], [data-view='answer']) #grip { height: max(16px, env(safe-area-inset-top)); visibility: hidden; }
+  body[data-mode='find'][data-sheet='half'] #panel { height: 58%; }
+  body[data-mode='find'][data-sheet='half'] :is(.maplibregl-ctrl-bottom-right, .maplibregl-ctrl-bottom-left) { bottom: 58%; }
+  body[data-mode='find'][data-sheet='full']:not([data-view='ask'], [data-view='answer']) #panel { height: calc(100% - 60px); border-radius: 18px 18px 0 0; }
+  #tofind { margin-top: 0; }
+}
+/* A band of contour lines, like the edge of a paper map */
+.hero { margin: -18px -16px 0; padding: 26px 20px 24px; color: #fff; background: var(--pine) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='420' height='220' fill='none' stroke='%23ffffff' stroke-opacity='.13' stroke-width='1.5'%3E%3Cpath d='M300 88c22-14 56-10 62 10s-14 40-42 38-46-32-20-48z'/%3E%3Cpath d='M286 70c34-22 92-16 100 18s-24 66-70 64-72-54-30-82z'/%3E%3Cpath d='M270 50c46-30 134-26 144 26s-34 92-98 90-106-78-46-116z'/%3E%3Cpath d='M250 30c60-36 190-34 196 38S396 192 316 188 160 84 250 30z'/%3E%3Cpath d='M226 8C300-34 470-22 480 74S414 220 310 212 116 72 226 8z'/%3E%3Cpath d='M196-16C290-62 520-50 520 82S420 252 300 238 70 52 196-16z'/%3E%3Cpath d='M160-40C270-90 560-90 560 90S420 290 290 266 20 30 160-40z'/%3E%3C/svg%3E") right -60px top -20px no-repeat; }
+.hero p { margin-top: 8px; font-size: 17px; color: #dcebe2; }
+.askback + .hero { margin-top: 0; border-radius: 13px; }
+@media (max-width: 760px) {
+  body[data-mode='find'] #scroll { padding-top: 4px; }
+  body[data-mode='find'][data-sheet='full'] .hero:first-child { margin-top: -4px; padding-top: 34px; }
+  body[data-mode='find'][data-sheet='full'][data-view='ask'] #grip { display: none; }
+  body[data-mode='find'][data-sheet='full'][data-view='ask'] #panel { padding-top: 0; }
+}
+#find > .hero:first-child { margin-top: -18px !important; }
+.guidepost:empty { display: none; }
+@media (max-width: 760px) { #find > .hero:first-child { margin-top: -4px !important; } }

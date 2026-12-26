@@ -2,6 +2,7 @@
 // page around it is redrawn.
 import { type Photo, addPhotoUrl, photosNear } from '../open/photos.ts';
 import { MAX_LENGTH, type Review, type Subject, removeReview, reviewsOf, sendReview } from '../open/reviews.ts';
+import { readReport } from '../find/reports.ts';
 import { h, niceDate } from './dom.ts';
 
 const NICK = 'opentrails.nickname';
@@ -24,7 +25,9 @@ export function community(subject: Subject, within: number): HTMLElement {
   const seen = new IntersectionObserver((e) => { if (e.some((x) => x.isIntersecting)) { seen.disconnect(); void loadPhotos(); } }, { rootMargin: '150px' });
   seen.observe(photoBox);
 
-  function list(reviews: Review[], note = '') {
+  function list(every: Review[], note = '') {
+    // Hike reports have their own place on the page.
+    const reviews = every.filter((r) => !readReport(r));
     const rated = reviews.filter((r) => r.stars !== null), mean = rated.reduce((s, r) => s + r.stars!, 0) / (rated.length || 1);
     reviewBox.replaceChildren(
       ...(note ? [h('p', { role: 'status' }, h('b', {}, note))] : []),

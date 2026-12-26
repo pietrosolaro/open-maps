@@ -54,8 +54,8 @@ export async function reviewsOf(subject: Subject): Promise<Review[]> {
   return pick(reviews as unknown as Raw[], subject, keys && (await publicToPem(keys.publicKey)));
 }
 
-export async function sendReview(subject: Subject, r: { stars: number; opinion: string; nickname: string }): Promise<void> {
-  const payload = { sub: subjectUri(subject), rating: starsToRating(r.stars), opinion: r.opinion.trim().slice(0, MAX_LENGTH),
+export async function sendReview(subject: Subject, r: { stars: number | null; opinion: string; nickname: string }): Promise<void> {
+  const payload = { sub: subjectUri(subject), ...(r.stars === null ? {} : { rating: starsToRating(r.stars) }), opinion: r.opinion.trim().slice(0, MAX_LENGTH),
     metadata: { client_id: CLIENT, osm_id: subject.osm, ...(r.nickname.trim() ? { nickname: r.nickname.trim().slice(0, 40) } : {}) } };
   await signAndSubmitReview((await keypair(true))!, payload as Parameters<typeof signAndSubmitReview>[1]);
 }

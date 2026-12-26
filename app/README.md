@@ -61,6 +61,8 @@ opening it to many people.
 | What | Service | If it's down |
 |---|---|---|
 | Trails, peaks, huts | Postpass (Geofabrik), loaded in ~7 km squares, kept for a week in the browser | Overpass servers |
+| Finding hikes | Postpass: paths, roads, places, signed routes and parks within 10 km (20 km if that finds little) | Error with retry |
+| Who walks a trail | OpenStreetMap's public GPS tracks, at three spots per hike, two requests at a time | Shown as not checked |
 | Edit counts, dates, history | OpenStreetMap API, only when a view needs them | Shown as unknown |
 | Routes and heights | Valhalla (FOSSGIS) | Error with retry |
 | Good places to run | Postpass: paths, water, parks, big roads and signed routes, scored in `src/run/`. An estimate, not a count of runners | Error with retry |
@@ -107,7 +109,10 @@ server rejects them. Logic: `server/heatmap.ts`, `server/osm.ts`, `src/heatmap/`
 | Path | What |
 |---|---|
 | `src/main.ts`, `src/map.ts` | Start-up, tabs and search; map style and layers |
-| `src/ui/` | The panels (hike, run, plan, walks), the T1 to T6 guide, photos, reviews and the trail check form |
+| `src/find/` | Finding hikes: the area, its path network, round trips, evidence, share links, reports, offline |
+| `src/ui/find.ts` | The main screens: ask, choose, one hike, invite, answer |
+| `public/sw.js` | Opens the app and saved hikes with no signal (built version only) |
+| `src/ui/` | The map tools' panels (hike, run, plan, walks), the T1 to T6 guide, photos, reviews and the trail check form |
 | `src/osm/` | Loading trails, edit history, search, and writing edits |
 | `src/trails/trails.ts` | Trail trust logic (difficulty, checked, freshness, warnings) |
 | `src/trails/confidence.ts` | The score out of 10 for a difficulty rating, per trail and per route |

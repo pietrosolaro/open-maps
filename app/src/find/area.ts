@@ -17,7 +17,9 @@ export interface Way {
   notes: string[];
 }
 export type DestKind = 'peak' | 'waterfall' | 'cave' | 'viewpoint' | 'hut' | 'lake' | 'ruins' | 'temple' | 'arch' | 'sight' | 'village';
-export interface Dest { id: string; kind: DestKind; name: string; local: string; at: Pt; /** Metres from the point within which you've arrived. */ reach: number; famous: boolean }
+export interface Dest { id: string; kind: DestKind; name: string; local: string; at: Pt; /** Metres from the point within which you've arrived. */ reach: number; famous: boolean;
+  /** Languages the place is named in: the best open hint of how well known it is. */
+  languages: number }
 export interface Access { at: Pt; kind: 'parking' | 'transit' | 'village'; name: string }
 export interface Signed { name: string; lines: Pt[][] }
 export interface Park { name: string; website: string; ring: Pt[][][] }
@@ -64,12 +66,12 @@ export function joinRoads(paths: Way[], roads: Way[]): Way[] {
   return [...paths, ...roads.filter((r) => r.coords.some((p) => on.has(p.join())))];
 }
 
-export const placesSql = (b: Bbox) => `SELECT osm_type, osm_id, ${KIND} AS kind, coalesce(tags->>'name:en',tags->>'name') AS name, tags->>'name' AS local, ${FAMOUS} AS famous,
+export const placesSql = (b: Bbox) => `SELECT osm_type, osm_id, ${KIND} AS kind, coalesce(tags->>'name:en',tags->>'name') AS name, tags->>'name' AS local, ${FAMOUS} AS famous, (SELECT count(*) FROM jsonb_object_keys(tags) k WHERE k LIKE 'name:%') AS languages,
     CASE WHEN ST_Dimension(geom)=2 THEN sqrt(ST_Area(geom::geography)/3.14) ELSE 0 END AS radius, ST_Centroid(geom) AS geom
   FROM postpass_pointpolygon WHERE geom && ${env(b)} AND tags ? 'name' AND (tags->>'natural' IN ('peak','volcano','waterfall','cave_entrance','arch') OR tags->>'waterway'='waterfall'
     OR tags->>'tourism' IN ('viewpoint','alpine_hut','wilderness_hut') OR (tags->>'natural'='water' AND coalesce(tags->>'water','lake') IN ('lake','lagoon','pond','reservoir') AND ST_Area(geom) BETWEEN 0.0000005 AND 0.0004 AND ${FAMOUS})
     OR (tags->>'historic' IN ('ruins','castle','archaeological_site','fort','monastery') AND ${FAMOUS}) OR (tags->>'amenity'='place_of_worship' AND ${FAMOUS}) OR (tags->>'tourism'='attraction' AND NOT tags ? 'building' AND NOT tags ? 'attraction'))
-  UNION ALL SELECT osm_type, osm_id, CASE WHEN tags->>'amenity'='parking' THEN 'parking' WHEN tags ? 'place' THEN 'village' ELSE 'transit' END, coalesce(tags->>'name:en',tags->>'name'), '', false, 0, ST_Centroid(geom)
+  UNION ALL SELECT osm_type, osm_id, CASE WHEN tags->>'amenity'='parking' THEN 'parking' WHEN tags ? 'place' THEN 'village' ELSE 'transit' END, coalesce(tags->>'name:en',tags->>'name'), '', false, 0, 0, ST_Centroid(geom)
   FROM postpass_pointpolygon WHERE geom && ${env(b)} AND ((tags->>'amenity'='parking' AND coalesce(tags->>'access','yes') NOT IN ('private','no','customers')) OR tags->>'highway'='bus_stop' OR tags->>'railway' IN ('station','halt','tram_stop') OR tags->>'aerialway'='station'
     OR (tags->>'place' IN ('village','hamlet','town','suburb') AND tags ? 'name'))`;
 
@@ -104,6 +106,14 @@ const REACH: Partial<Record<DestKind, number>> = { peak: 80, hut: 60, waterfall:
 
 const list = (rows: Row[]): Way[] => [...new Map(rows.map(toWay).filter((w) => w !== null).map((w) => [w.id, w])).values()];
 
+/** How far to look, in km: further where few paths are mapped, so the data stays small in cities. */
+export async function reachAround(centre: Pt): Promise<number> {
+  try {
+    const [row] = await postpass(`SELECT count(*) AS n, NULL::geometry AS geom FROM postpass_line WHERE osm_type='W' AND geom && ${env(boxAround(centre, 15))} AND tags->>'highway' IN ('path','track','footway','steps')`);
+    return Number(row.properties.n) < 9000 ? 15 : 10;
+  } catch { return 10; }
+}
+
 export async function loadArea(box: Bbox): Promise<Area> {
   const [paths, roads, places, land] = await Promise.all([postpass(pathsSql(box)), postpass(roadsSql(box)), postpass(placesSql(box)), postpass(signedSql(box)).catch(() => [])]);
   const dests: Dest[] = [], access: Access[] = [], seen = new Set<string>();
@@ -114,7 +124,7 @@ export async function loadArea(box: Bbox): Promise<Area> {
     const id = String(p.osm_type).toLowerCase() + p.osm_id;
     if (seen.has(id)) continue;
     seen.add(id);
-    dests.push({ id, kind: kind as DestKind, name, local: p.local && p.local !== name ? String(p.local) : '', at, reach: (REACH[kind as DestKind] ?? 80) + Number(p.radius ?? 0) * 1.3, famous: Boolean(p.famous) });
+    dests.push({ id, kind: kind as DestKind, name, local: p.local && p.local !== name ? String(p.local) : '', at, reach: (REACH[kind as DestKind] ?? 80) + Number(p.radius ?? 0) * 1.3, famous: Boolean(p.famous), languages: Number(p.languages ?? 0) });
   }
   return { box, ways: joinRoads(list(paths), list(roads)), dests, access, ...toLandUse(land) };
 }

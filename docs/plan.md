@@ -32,6 +32,8 @@ We never call a hike safe.
 ### Known limits
 
 - Hikes only go to places mapped in OpenStreetMap, by paths mapped there. Some areas give few or none.
+- Checked against 24 places with a famous hike: 19 show it in the top five. Missing: Cat Bells,
+  Bariloche's refuges, Ninh Binh's Lying Dragon, Innsbruck and Rio.
 - Walks that end somewhere else (village to village) aren't offered yet.
 - No weather, closures or landslide data. Snow is a rough guess from height, latitude and season.
 - Nobody pools who shares, joins or answers yet: that needs the server (Cloudflare).

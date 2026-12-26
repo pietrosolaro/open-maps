@@ -61,7 +61,7 @@ opening it to many people.
 | What | Service | If it's down |
 |---|---|---|
 | Trails, peaks, huts | Postpass (Geofabrik), loaded in ~7 km squares, kept for a week in the browser | Overpass servers |
-| Finding hikes | Postpass: paths, roads, places, signed routes and parks within 10 km (20 km if that finds little) | Error with retry |
+| Finding hikes | Postpass: paths, roads, places, signed routes and parks within 15 km (10 km where many paths are mapped, 20 km if little is found) | Error with retry |
 | Who walks a trail | OpenStreetMap's public GPS tracks, at three spots per hike, two requests at a time | Shown as not checked |
 | Edit counts, dates, history | OpenStreetMap API, only when a view needs them | Shown as unknown |
 | Routes and heights | Valhalla (FOSSGIS) | Error with retry |

@@ -39,8 +39,8 @@ export function spots(h: Hike): Pt[] {
   return [at(0.35), at(0.7), at(1)];
 }
 
-// The API turns away visitors who ask for too much at once, so go two at a time and retry once.
-const lanes: Promise<unknown>[] = [Promise.resolve(), Promise.resolve()];
+// The API turns away visitors who ask for too much at once, so go four at a time and retry once.
+const lanes: Promise<unknown>[] = [Promise.resolve(), Promise.resolve(), Promise.resolve(), Promise.resolve()];
 let next = 0;
 function queued<T>(job: () => Promise<T>): Promise<T> {
   const lane = next++ % lanes.length, run = lanes[lane].then(job, job);
@@ -61,15 +61,28 @@ async function tracksAt([lon, lat]: Pt): Promise<{ count: number; latest: number
   return found;
 }
 
+/** Starts at the goal and works back, stopping as soon as a spot shows nobody. */
+async function tracksOf(h: Hike): Promise<Tracks> {
+  const [near, far, goal] = [...spots(h)].concat([h.dest, h.dest]).slice(0, 3), seen = [await tracksAt(goal)];
+  for (const s of [near, far]) if (seen.at(-1)!.count > 0) seen.push(await tracksAt(s));
+  const years = seen.map((x) => x.latest).filter((v) => v !== null);
+  return { least: Math.min(...seen.map((x) => x.count)), atDest: seen[0].count, latest: years.length ? Math.max(...years) : null };
+}
+
+const waysOf = (h: Hike) => h.legs.filter((l) => l.trail && l.wayId).map((l) => l.wayId);
+/** Edit facts for several hikes in as few requests as possible. */
+export async function editsFor(hikes: Hike[]): Promise<Map<number, Edit> | null> {
+  const ids = [...new Set(hikes.flatMap(waysOf))], out = new Map<number, Edit>();
+  try {
+    for (const part of await Promise.all(Array.from({ length: Math.ceil(ids.length / 300) }, (_, i) => queued(() => fetchEdits(ids.slice(i * 300, i * 300 + 300)))))) for (const [k, v] of part) out.set(k, v);
+    return out;
+  } catch { return null; }
+}
+
 /** Looks up what OpenStreetMap knows. Anything that fails is null, and is reported as not checked. */
-export async function gather(h: Hike): Promise<Facts> {
-  const ids = [...new Set(h.legs.filter((l) => l.trail).map((l) => l.wayId))].slice(0, 200);
-  const [t, e] = await Promise.allSettled([Promise.all(spots(h).map(tracksAt)), queued(() => fetchEdits(ids))]);
-  const years = t.status === 'fulfilled' ? t.value.map((x) => x.latest).filter((v) => v !== null) : [];
-  return {
-    tracks: t.status === 'fulfilled' ? { least: Math.min(...t.value.map((x) => x.count)), atDest: t.value[t.value.length - 1].count, latest: years.length ? Math.max(...years) : null } : null,
-    edits: e.status === 'fulfilled' ? e.value : null,
-  };
+export async function gather(h: Hike, edits = editsFor([h])): Promise<Facts> {
+  const [t, e] = await Promise.all([tracksOf(h).catch(() => null), edits]);
+  return { tracks: t, edits: e };
 }
 
 const pct = (v: number) => `${Math.round(v * 100)}%`;

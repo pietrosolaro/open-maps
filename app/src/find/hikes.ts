@@ -4,7 +4,7 @@ import { NearLines } from '../run/near.ts';
 import { climb, hikingMinutes } from '../route/plan.ts';
 import { type Coord, haversineM } from '../walks/types.ts';
 import type { Access, Area, Dest, Park, Pt } from './area.ts';
-import { type Edge, type Network, buildNetwork, reachFrom, trace } from './network.ts';
+import { type Edge, type Network, buildNetwork, pieces, reachFrom, trace } from './network.ts';
 import type { Terrain } from './terrain.ts';
 
 export type Effort = 'easy' | 'medium' | 'hard';
@@ -84,7 +84,7 @@ function starts(net: Network, access: Access[]): Map<number, Access | null> {
 }
 
 export async function buildHikes(area: Area, net: Network, terrain: Terrain, ask: Ask, centre: Pt, relaxed = false): Promise<Hike[]> {
-  const lim = LIMITS[ask.effort], begin = starts(net, area.access), found: { hike: Hike; score: number }[] = [];
+  const lim = LIMITS[ask.effort], begin = starts(net, area.access), found: { hike: Hike; score: number; worth: number }[] = [];
   const base = (e: Edge) => {
     const w = net.ways[e.way];
     if (!w.trail) return w.busy ? 3 : 1.7;
@@ -100,15 +100,19 @@ export async function buildHikes(area: Area, net: Network, terrain: Terrain, ask
       for (const i of grid.get(cell(d.at[0] + dx * 0.004, d.at[1] + dy * 0.004)) ?? []) { const m = haversineM(d.at, net.at[i]); if (m <= d.reach) hits.push([m, i]); }
     return hits.sort((a, b) => a[0] - b[0]).map((x) => x[1]);
   };
-  const worth = (d: Dest) => KIND_WORTH[d.kind] * (d.famous ? 1.6 : 1) / (1 + haversineM(d.at, centre) / 9000);
+  // Unknown "attractions" are often a statue or a paid ride, so they come last.
+  const worth = (d: Dest) => (d.kind === 'sight' && !d.famous ? 0.25 : KIND_WORTH[d.kind]) * (1 + (d.famous ? 0.4 : 0) + 0.45 * Math.log2(1 + Math.min(d.languages, 40))) / (1 + haversineM(d.at, centre) / 9000);
   // Where few peaks or waterfalls are mapped, walking from village to village is often the hike.
-  const villages: Dest[] = relaxed ? area.access.filter((a) => a.kind === 'village' && a.name).map((a) => ({ id: 'v' + a.at.join(), kind: 'village', name: a.name, local: '', at: a.at, reach: 250, famous: false })) : [];
+  const villages: Dest[] = relaxed ? area.access.filter((a) => a.kind === 'village' && a.name).map((a) => ({ id: 'v' + a.at.join(), kind: 'village', name: a.name, local: '', at: a.at, reach: 250, famous: false, languages: 0 })) : [];
   const dests = [...area.dests, ...villages].sort((a, b) => worth(b) - worth(a)).slice(0, 90);
+
+  // Some goals sit on a scrap of path that isn't joined to anything. Use the nearest path you can walk to.
+  const piece = pieces(net), open = new Set([...begin.keys()].map((n) => piece[n]));
 
   let tick = performance.now();
   for (const d of dests) {
     if (performance.now() - tick > 40) { await pause(); tick = performance.now(); }
-    const goals = nearDest(d).slice(0, 1);
+    const goals = nearDest(d).filter((n) => open.has(piece[n])).slice(0, 1);
     if (!goals.length) continue;
     const back = reachFrom(net, goals, ask.minutes * 0.62, base);
     // The best place to begin: a real start, and an outing that uses the time well.
@@ -138,18 +142,22 @@ export async function buildHikes(area: Area, net: Network, terrain: Terrain, ask
       key: d.id, name: d.name, local: d.local, kind: d.kind, dest: d.at, start: s, startName: a?.name ?? '', startKind: a?.kind ?? 'road',
       coords: all.coords, turn: go.coords.length - 1, loop, metres, up, down, minutes, legs: all.legs, park: parkAt(area.parks, d.at), famous: d.famous,
     };
-    found.push({ hike, score: (0.85 + Math.min(up, 500) / 2000) * worth(d) * best.score * onTrail * (loop ? 1.2 : 1) * (0.7 + 0.5 * share(all.legs, (l) => l.signed)) * (0.85 + 0.3 * share(all.legs, (l) => l.sac !== '')) });
+    found.push({ hike, score: (0.85 + Math.min(up, 500) / 2000) * worth(d) * best.score * onTrail * (loop ? 1.2 : 1) * (0.7 + 0.5 * share(all.legs, (l) => l.signed)) * (0.85 + 0.3 * share(all.legs, (l) => l.sac !== '')), worth: worth(d) });
       break;
     }
   }
   // Different hikes, not five versions of one: skip those that mostly repeat a better one.
-  const keep: Hike[] = [];
-  for (const { hike } of found.sort((a, b) => b.score - a.score)) {
+  // Between two that share most of their trail, the better-known place wins.
+  const keep: { hike: Hike; worth: number }[] = [];
+  for (const f of found.sort((a, b) => b.score - a.score)) {
+    const { hike } = f;
+    if (keep.some((k) => k.hike.name === hike.name)) continue;
     const ids = new Set(hike.legs.map((l) => l.wayId));
-    if (keep.every((k) => { const same = k.legs.reduce((s, l) => s + (l.trail && ids.has(l.wayId) ? l.metres : 0), 0); return same < 0.55 * Math.min(trailMetres(k.legs), trailMetres(hike.legs)); })) keep.push(hike);
-    if (keep.length >= 9) break;
+    const alike = keep.filter(({ hike: k }) => { const same = k.legs.reduce((s, l) => s + (l.trail && ids.has(l.wayId) ? l.metres : 0), 0); return same >= 0.55 * Math.min(trailMetres(k.legs), trailMetres(hike.legs)); });
+    if (!alike.length) { if (keep.length < 9) keep.push(f); }
+    else if (alike.length === 1 && f.worth > alike[0].worth * 1.2) keep[keep.indexOf(alike[0])] = f;
   }
-  return keep;
+  return keep.map((k) => k.hike);
 }
 
 /** Tries for a good match first, then settles for shorter outings and village walks. */

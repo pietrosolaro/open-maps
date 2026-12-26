@@ -1,10 +1,10 @@
 // The main screens: ask for a hike, choose one, take friends along, and say how it was.
 import { type AppMap, fit, fly, maplibregl, setData } from '../map.ts';
 import { type SearchHit, searchPlaces } from '../osm/search.ts';
-import { type Area, type Pt, boxAround, loadArea } from '../find/area.ts';
+import { type Area, type Pt, boxAround, loadArea, reachAround } from '../find/area.ts';
 import { loadTerrain } from '../find/terrain.ts';
 import { type Effort, type Hike, findHikes, network, trailMetres } from '../find/hikes.ts';
-import { type Facts, LEVELS, type Level, type Verdict, gaps, gather, judge } from '../find/evidence.ts';
+import { type Facts, LEVELS, type Level, type Verdict, editsFor, gaps, gather, judge } from '../find/evidence.ts';
 import { type Plan, decodeShare, encodeShare, recheck } from '../find/link.ts';
 import { type Saved, idOf, removeHike, saveHike, savedHikes, toAnswer } from '../find/saved.ts';
 import { type Answer, DIFFERENCES, OUTCOMES, type Outcome, type Report, problems, publish, reportsOn, subjectOf } from '../find/reports.ts';
@@ -25,7 +25,7 @@ const KINDS: Record<Hike['kind'], string> = { peak: 'Peak', waterfall: 'Waterfal
 const ORDER: Level[] = ['proven', 'some', 'unknown'];
 
 interface Place { name: string; lon: number; lat: number }
-interface Found { hike: Hike; facts: Facts; reports: Report[] | null; verdict: Verdict }
+interface Found { hike: Hike; facts: Facts; reports: Report[] | null; verdict: Verdict; /** Set while we're still looking up what's known. */ pending?: Promise<void> }
 type View = { at: 'ask' } | { at: 'results' } | { at: 'hike'; found: Found; plan: Plan | null; invited: boolean; saved: Saved | null; listed?: boolean } | { at: 'answer'; saved: Saved; from?: View };
 
 const goodFonts = ['Noto Sans Regular', 'Noto Sans Bold', 'Noto Sans Italic'];
@@ -36,8 +36,11 @@ const planDate = (when: string) => (when ? new Date(when).toLocaleString(undefin
 const badge = (l: Level) => h('span', { class: `level ${l}` }, h('i', { 'aria-hidden': 'true' }), LEVELS[l].label);
 const sign = (x: Hike, tag: 'h1' | 'b' = 'b') => h('span', { class: 'blade' }, h(tag, {}, title(x)), h('span', {}, facts(x)));
 
-async function check(hike: Hike, when?: string): Promise<Found> {
-  const [f, reports] = await Promise.all([gather(hike), reportsOn(hike).catch(() => null)]);
+const NOTHING: Facts = { tracks: null, edits: null };
+const UNCHECKED: Verdict = { level: 'unknown', known: [], missing: [], risks: [], points: 0 };
+
+async function check(hike: Hike, when?: string, edits = editsFor([hike])): Promise<Found> {
+  const [f, reports] = await Promise.all([gather(hike, edits), reportsOn(hike).catch(() => null)]);
   return { hike, facts: f, reports, verdict: judge(hike, f, problems(reports ?? []).length, when ? new Date(when) : new Date()) };
 }
 
@@ -49,8 +52,11 @@ export function setupFind(ready: Promise<AppMap>, opts: { openTools: () => void;
   let results: Found[] = [];
   let resultNote = '';
   let run = 0;
+  let touched = false;
   let marks: maplibregl.Marker[] = [];
   let areaOf: { key: string; load: Promise<{ area: Area; km: number }> } | null = null;
+
+  for (const e of ['pointerdown', 'wheel', 'keydown']) root.addEventListener(e, () => { touched = true; }, { passive: true });
 
   // ---------- Map ----------
 
@@ -148,14 +154,13 @@ export function setupFind(ready: Promise<AppMap>, opts: { openTools: () => void;
       ...(saved.length ? [h('h2', {}, 'Your hikes'), h('ul', { class: 'list' }, saved.map((s) => h('li', {},
         h('button', { onclick: () => openSaved(s) }, h('b', {}, title(s.hike)), h('small', {}, [s.answer ? OUTCOMES[s.answer.outcome] : s.plan.when ? planDate(s.plan.when) : facts(s.hike), s.offline ? 'works offline' : ''].filter(Boolean).join(', '))),
         h('button', { class: 'x', 'aria-label': `Remove ${title(s.hike)}`, onclick: () => { if (confirm(`Remove ${title(s.hike)} from your hikes?`)) { removeHike(s.id); void dropOffline(s.id); render(); } } }, '×'))))] : []),
-      h('p', { class: 'foot' }, h('button', { class: 'link', onclick: opts.openTools }, 'Open the full map'), h('span', { class: 'soft' }, ' to browse trails, plan your own route or see your walks.')),
+      h('p', { class: 'foot' }, h('button', { class: 'link', onclick: (e: Event) => { (e.currentTarget as HTMLElement).textContent = 'Opening the full map…'; opts.openTools(); } }, 'Open the full map'), h('span', { class: 'soft' }, ' to browse trails, plan your own route or see your walks.')),
     );
     bar.replaceChildren();
   }
 
   function openSaved(s: Saved) {
-    const none: Facts = { tracks: null, edits: null };
-    show({ at: 'hike', found: { hike: s.hike, facts: none, reports: null, verdict: s.verdict }, plan: s.plan.when || s.plan.note ? s.plan : null, invited: false, saved: s });
+    show({ at: 'hike', found: { hike: s.hike, facts: NOTHING, reports: null, verdict: s.verdict }, plan: s.plan.when || s.plan.note ? s.plan : null, invited: false, saved: s });
   }
 
   // ---------- Find ----------
@@ -172,6 +177,9 @@ export function setupFind(ready: Promise<AppMap>, opts: { openTools: () => void;
     return areaOf!.load;
   }
 
+  const reaches = new Map<string, Promise<number>>();
+  const reachNear = (p: Place) => { const k = `${p.lon},${p.lat}`; return reaches.get(k) ?? reaches.set(k, reachAround([p.lon, p.lat])).get(k)!; };
+
   async function find() {
     const p = ask.place!, mine = ++run;
     results = [];
@@ -182,10 +190,11 @@ export function setupFind(ready: Promise<AppMap>, opts: { openTools: () => void;
     onMap((m) => fly(m, p.lon, p.lat, 11.5));
     try {
       let hikes: Hike[] = [];
-      for (const size of [10, 20]) {
+      const near = await reachNear(p);
+      for (const size of [near, 20]) {
         const [{ area }, terrain] = await Promise.all([areaAround(p, size), loadTerrain(boxAround([p.lon, p.lat], size))]);
         if (!stillMine()) return;
-        waiting(size === 10 ? 'Putting round trips together…' : `Few hikes close by, so we’re looking within ${size} km…`);
+        waiting(size === near ? 'Putting round trips together…' : `Few hikes close by, so we’re looking within ${size} km…`);
         await new Promise((r) => setTimeout(r, 30));
         const net = network(area, terrain), centre: Pt = [p.lon, p.lat];
         hikes = await findHikes(area, net, terrain, ask, centre);
@@ -209,18 +218,20 @@ export function setupFind(ready: Promise<AppMap>, opts: { openTools: () => void;
         if (hikes.length >= 3) break;
       }
       if (hikes.length) {
-        draw(null, hikes);
-        zoomTo(hikes.flatMap((x) => x.coords), 14);
-        const top = hikes.slice(0, 7);
-        let done = 0;
-        waiting(`Checking what’s known about ${top.length === 1 ? 'it' : `${top.length} hikes`}…`);
-        const all = await Promise.all(top.map(async (x) => {
-          const f = await check(x);
-          if (stillMine() && ++done < top.length) waiting(`Checking what’s known: ${done} of ${top.length}…`);
+        // Show the hikes now, and fill in what's known about each as it arrives.
+        const top = hikes.slice(0, 5), edits = editsFor(top);
+        touched = false;
+        results = top.map((x) => {
+          const f: Found = { hike: x, facts: NOTHING, reports: null, verdict: UNCHECKED };
+          f.pending = check(x, undefined, edits).then((done) => { Object.assign(f, done, { pending: undefined }); if (stillMine() && view.at === 'results') fillCard(f); });
           return f;
-        }));
-        if (!stillMine()) return;
-        results = all.map((f, i) => ({ f, i })).sort((a, b) => ORDER.indexOf(a.f.verdict.level) - ORDER.indexOf(b.f.verdict.level) || a.i - b.i).slice(0, 5).map((x) => x.f);
+        });
+        void Promise.all(results.map((f) => f.pending)).then(() => {
+          // Best proven first, unless someone is already reading: then nothing should move.
+          if (!stillMine() || touched || view.at !== 'results') return;
+          results = results.map((f, i) => ({ f, i })).sort((x, y) => ORDER.indexOf(x.f.verdict.level) - ORDER.indexOf(y.f.verdict.level) || x.i - y.i).map((x) => x.f);
+          renderResults();
+        });
       }
       if (view.at === 'results') render();
     } catch {
@@ -236,17 +247,33 @@ export function setupFind(ready: Promise<AppMap>, opts: { openTools: () => void;
     draw(null, results.map((r) => r.hike));
     if (results.length) zoomTo(results.flatMap((r) => r.hike.coords), 14);
     const name = ask.place?.name ?? '';
-    const proven = results.some((r) => r.verdict.level === 'proven'), some = results.some((r) => r.verdict.level === 'some');
     root.replaceChildren(
       h('button', { class: 'back', onclick: back }, '‹ Change'),
       h('h1', {}, results.length ? `${results.length} ${results.length === 1 ? 'hike' : 'hikes'} near ${name}` : `No hikes found near ${name}`),
-      results.length ? h('p', { class: 'soft' }, proven ? 'Best-known first.' : some ? 'None of these is well proven. Read what’s missing before you pick.' : 'We don’t know enough about any of these. Use them as ideas, and ask someone local.') : h('p', {}, 'OpenStreetMap doesn’t have enough paths here for a round trip like this. That doesn’t mean there aren’t any. Try a different length, or a place nearby.'),
+      h('p', { class: results.length ? 'soft' : '', id: 'summary', role: 'status' }, summary()),
       ...(resultNote ? [h('p', { class: 'warnbox' }, resultNote)] : []),
-      h('ol', { class: 'guidepost' }, results.map((r) => h('li', {}, h('button', { onclick: () => open(r), onpointerenter: () => draw(r.hike, []), onpointerleave: () => { if (view.at === 'results') draw(null, results.map((x) => x.hike)); } },
-        sign(r.hike), h('span', { class: 'under' }, badge(r.verdict.level),
-          h('span', {}, `${KINDS[r.hike.kind]}, ${r.hike.loop ? 'loop' : 'there and back'} from ${startText(r.hike)}. ${problems(r.reports ?? []).length ? 'A hiker reported a problem.' : r.verdict.level === 'proven' ? r.verdict.known[0] : gaps(r.verdict)}`)))))),
+      h('ol', { class: 'guidepost' }, results.map((r) => h('li', {}, h('button', { 'data-key': r.hike.key, onclick: () => open(r), onpointerenter: () => draw(r.hike, []), onpointerleave: () => { if (view.at === 'results') draw(null, results.map((x) => x.hike)); } },
+        sign(r.hike), h('span', { class: 'under' }, under(r)))))),
     );
     bar.replaceChildren();
+  }
+
+  function summary(): string {
+    if (!results.length) return 'OpenStreetMap doesn’t have enough paths here for a round trip like this. That doesn’t mean there aren’t any. Try a different length, or a place nearby.';
+    if (results.some((r) => r.pending)) return 'Checking what’s known about each one…';
+    const has = (l: Level) => results.some((r) => r.verdict.level === l);
+    return has('proven') ? 'Best-known first.' : has('some') ? 'None of these is well proven. Read what’s missing before you pick.' : 'We don’t know enough about any of these. Use them as ideas, and ask someone local.';
+  }
+
+  const under = (r: Found) => {
+    const where = `${KINDS[r.hike.kind]}, ${r.hike.loop ? 'loop' : 'there and back'} from ${startText(r.hike)}.`;
+    if (r.pending) return [h('span', { class: 'level' }, h('span', { class: 'spin' }), 'Checking…'), h('span', {}, where)];
+    return [badge(r.verdict.level), h('span', {}, `${where} ${problems(r.reports ?? []).length ? 'A hiker reported a problem.' : r.verdict.level === 'proven' ? r.verdict.known[0] : gaps(r.verdict)}`)];
+  };
+
+  function fillCard(r: Found) {
+    root.querySelector(`[data-key="${CSS.escape(r.hike.key)}"] .under`)?.replaceChildren(...under(r));
+    $('summary').textContent = summary();
   }
 
   // ---------- One hike ----------
@@ -285,7 +312,8 @@ export function setupFind(ready: Promise<AppMap>, opts: { openTools: () => void;
     const checking = () => verdictBox.replaceChildren(h('div', { class: 'status', role: 'status' }, h('span', { class: 'spin' }), 'Checking what’s known about this hike…'));
 
     const reopened = v.saved && !v.found.facts.edits && !v.found.facts.tracks;
-    if (x.legs.length && !reopened) fill(v.found);
+    if (v.found.pending) { checking(); void v.found.pending.then(() => { if (view === v) fill(v.found); }); }
+    else if (x.legs.length && !reopened) fill(v.found);
     else {
       if (v.saved) fill(v.found, `Checked on ${niceDate(v.saved.savedAt)}.`); else checking();
       if (navigator.onLine || !v.saved) void (async () => {
@@ -322,6 +350,7 @@ export function setupFind(ready: Promise<AppMap>, opts: { openTools: () => void;
 
   /** Keeps a hike here, with its map when the browser allows it. */
   async function keep(v: Extract<View, { at: 'hike' }>, plan: Plan, progress: (t: string) => void): Promise<Saved> {
+    await v.found.pending;
     const { hike, verdict } = v.found, id = idOf(hike), old = savedHikes().find((s) => s.id === id);
     const s: Saved = { id, hike, verdict, plan, savedAt: new Date().toISOString(), offline: old?.offline ?? false, answer: null };
     saveHike(s);
@@ -444,8 +473,7 @@ export function setupFind(ready: Promise<AppMap>, opts: { openTools: () => void;
     openLink(code: string): boolean {
       const s = decodeShare(code);
       if (!s) return false;
-      const none: Facts = { tracks: null, edits: null };
-      show({ at: 'hike', found: { hike: s.hike, facts: none, reports: null, verdict: { level: 'unknown', known: [], missing: [], risks: [], points: 0 } }, plan: s.plan, invited: true, saved: null }, false);
+      show({ at: 'hike', found: { hike: s.hike, facts: NOTHING, reports: null, verdict: UNCHECKED }, plan: s.plan, invited: true, saved: null }, false);
       return true;
     },
   };

@@ -51,6 +51,18 @@ export function buildNetwork(ways: Way[], terrain: Terrain, isSigned: (p: Pt) =>
 /** Walking minutes along an edge, one way. Simpler than the signpost rule, but it adds up. */
 export const minutesOn = (e: Edge, fromA: boolean) => e.metres / 67 + (fromA ? e.up : e.back) / 9;
 
+/** Which joined-up piece of the network each junction belongs to. */
+export function pieces(net: Network): Int32Array {
+  const piece = new Int32Array(net.at.length).fill(-1);
+  for (let s = 0; s < piece.length; s++) {
+    if (piece[s] >= 0) continue;
+    const todo = [s];
+    piece[s] = s;
+    while (todo.length) { const u = todo.pop()!; for (const i of net.out[u]) { const e = net.edges[i], v = e.a === u ? e.b : e.a; if (piece[v] < 0) { piece[v] = s; todo.push(v); } } }
+  }
+  return piece;
+}
+
 export interface Reach { minutes: Float64Array; cost: Float64Array; via: Int32Array }
 
 /** Shortest ways to `goals` from everywhere within `limit` minutes, walking towards the goal.

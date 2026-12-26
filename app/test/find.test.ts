@@ -13,7 +13,7 @@ const NOW = new Date('2026-12-26T12:00:00Z');
 const D = 0.001; // about 111 m
 const way = (id: number, coords: Pt[], x: Partial<Way> = {}): Way => ({ id, name: '', coords, trail: true, track: false, busy: false, steps: false, sac: '1', visibility: '', closed: false, notes: [], ...x });
 const run = (from: Pt, dx: number, dy: number, n: number): Pt[] => Array.from({ length: n + 1 }, (_, i) => [+(from[0] + dx * i).toFixed(7), +(from[1] + dy * i).toFixed(7)]);
-const peak: Dest = { id: 'n1', kind: 'peak', name: 'Test Peak', local: '', at: [0.03, 0], reach: 80, famous: true };
+const peak: Dest = { id: 'n1', kind: 'peak', name: 'Test Peak', local: '', at: [0.03, 0], reach: 80, famous: true, languages: 3 };
 const flat: Terrain = { at: (lon) => 100 + Math.max(0, lon) * 8000 }; // climbs 240 m to the peak
 const area = (ways: Way[], x: Partial<Area> = {}): Area => ({ box: [-1, -1, 1, 1], ways, dests: [peak], access: [{ at: [0, 0], kind: 'parking', name: 'Lot' }], signed: [], parks: [], ...x });
 const out = way(1, run([0, 0], D, 0, 30)), other = [way(2, run([0, 0], 0, D, 6)), way(3, run([0, 0.006], D, 0, 30)), way(4, run([0.03, 0.006], 0, -D, 6))];
@@ -53,6 +53,15 @@ describe('finding hikes', () => {
     expect(await search(short)).toEqual([]);
     const level: Terrain = { at: () => 5 }, a = area([out, road], { dests: [{ ...peak, kind: 'sight', famous: false }] });
     expect(await findHikes(a, network(a, level), level, { minutes: 180, effort: 'medium' }, [0, 0])).toEqual([]);
+  });
+  it('starts from the joined-up path when the goal sits on a loose scrap', async () => {
+    const scrap = way(9, [[0.0301, 0.0003], [0.0303, 0.0003]]), at: [number, number] = [0.0301, 0.0003];
+    const a = area([out, road, scrap], { dests: [{ ...peak, at }] });
+    expect((await search(a)).map((x) => x.name)).toEqual((await search(area([out, road], { dests: [{ ...peak, at }] }))).map((x) => x.name));
+  });
+  it('lists a place mapped twice only once', async () => {
+    const a = area([out, road], { dests: [peak, { ...peak, id: 'again', at: [peak.at[0] - 0.012, 0] }] });
+    expect(await search(a)).toHaveLength(1);
   });
   it('keeps only roads that meet a path', () => {
     const far = way(10, run([0.5, 0.5], D, 0, 3), { trail: false });

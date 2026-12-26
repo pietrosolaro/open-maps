@@ -48,6 +48,12 @@ describe('finding hikes', () => {
     const short = area([way(1, run([0, 0], D, 0, 12), { sac: '', steps: true }), road], { dests: [{ ...peak, at: [0.012, 0] }] });
     expect(await go({ ...short })).toHaveLength(1);
   });
+  it('leaves out strolls and flat walks to minor sights', async () => {
+    const short = area([way(1, run([0, 0], D, 0, 8)), road], { dests: [{ ...peak, at: [0.008, 0] }] });
+    expect(await search(short)).toEqual([]);
+    const level: Terrain = { at: () => 5 }, a = area([out, road], { dests: [{ ...peak, kind: 'sight', famous: false }] });
+    expect(await findHikes(a, network(a, level), level, { minutes: 180, effort: 'medium' }, [0, 0])).toEqual([]);
+  });
   it('keeps only roads that meet a path', () => {
     const far = way(10, run([0.5, 0.5], D, 0, 3), { trail: false });
     expect(joinRoads([out], [road, far]).map((w) => w.id)).toEqual([1, 9]);

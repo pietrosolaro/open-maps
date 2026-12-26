@@ -68,7 +68,7 @@ export const placesSql = (b: Bbox) => `SELECT osm_type, osm_id, ${KIND} AS kind,
     CASE WHEN ST_Dimension(geom)=2 THEN sqrt(ST_Area(geom::geography)/3.14) ELSE 0 END AS radius, ST_Centroid(geom) AS geom
   FROM postpass_pointpolygon WHERE geom && ${env(b)} AND tags ? 'name' AND (tags->>'natural' IN ('peak','volcano','waterfall','cave_entrance','arch') OR tags->>'waterway'='waterfall'
     OR tags->>'tourism' IN ('viewpoint','alpine_hut','wilderness_hut') OR (tags->>'natural'='water' AND coalesce(tags->>'water','lake') IN ('lake','lagoon','pond','reservoir') AND ST_Area(geom) BETWEEN 0.0000005 AND 0.0004 AND ${FAMOUS})
-    OR (tags->>'historic' IN ('ruins','castle','archaeological_site','fort','monastery') AND ${FAMOUS}) OR (tags->>'amenity'='place_of_worship' AND ${FAMOUS}) OR (tags->>'tourism'='attraction' AND NOT tags ? 'building'))
+    OR (tags->>'historic' IN ('ruins','castle','archaeological_site','fort','monastery') AND ${FAMOUS}) OR (tags->>'amenity'='place_of_worship' AND ${FAMOUS}) OR (tags->>'tourism'='attraction' AND NOT tags ? 'building' AND NOT tags ? 'attraction'))
   UNION ALL SELECT osm_type, osm_id, CASE WHEN tags->>'amenity'='parking' THEN 'parking' WHEN tags ? 'place' THEN 'village' ELSE 'transit' END, coalesce(tags->>'name:en',tags->>'name'), '', false, 0, ST_Centroid(geom)
   FROM postpass_pointpolygon WHERE geom && ${env(b)} AND ((tags->>'amenity'='parking' AND coalesce(tags->>'access','yes') NOT IN ('private','no','customers')) OR tags->>'highway'='bus_stop' OR tags->>'railway' IN ('station','halt','tram_stop') OR tags->>'aerialway'='station'
     OR (tags->>'place' IN ('village','hamlet','town','suburb') AND tags ? 'name'))`;

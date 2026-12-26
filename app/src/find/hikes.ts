@@ -132,7 +132,7 @@ export async function buildHikes(area: Area, net: Network, terrain: Terrain, ask
     const metres = Math.round(all.legs.reduce((s, l) => s + l.metres, 0)), { up, down } = climb(all.coords), minutes = hikingMinutes(metres, up, down);
     const onTrail = trailMetres(all.legs) / metres;
     // Flat walks between villages are rarely what anyone means by a hike.
-    if ((d.kind === 'village' && up < 120) || metres < 1500 || onTrail < (relaxed ? 0.35 : 0.6) || total(all.legs, (l) => l.busy) > metres * 0.2 || up > lim.up || minutes > ask.minutes * 1.15 || minutes < ask.minutes * (relaxed ? 0.18 : 0.4)) continue;
+    if ((d.kind === 'village' && up < 120) || (d.kind === 'sight' && !d.famous && up < 60) || minutes < 40 || metres < 1500 || onTrail < (relaxed ? 0.35 : 0.6) || total(all.legs, (l) => l.busy) > metres * 0.2 || up > lim.up || minutes > ask.minutes * 1.15 || minutes < ask.minutes * (relaxed ? 0.18 : 0.4)) continue;
     const a = begin.get(best.node) ?? null, s = net.at[best.node];
     const hike: Hike = {
       key: d.id, name: d.name, local: d.local, kind: d.kind, dest: d.at, start: s, startName: a?.name ?? '', startKind: a?.kind ?? 'road',
